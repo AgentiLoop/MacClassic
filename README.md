@@ -68,7 +68,14 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   errors for active receive/transmit, transfers, baud generation and loopback.
   Ports are disconnected; CTS/DCD are assumed unasserted. No serial clocks,
   incoming events or SCC interrupts are generated. Empty data reads return zero.
-- Forty-five synthetic tests independent of any copyrighted ROM.
+- Cycle-driven vertical blanking on VIA CA1: 352 CPU clocks per scanline,
+  370 lines per frame (130,240 clocks), with the first 28 lines blanked.
+  CA1 is low during blanking, following MAME `mac128.cpp` raster constants,
+  `set_raw` and `vblank_w`. External reset assumes scanline zero and clears IFR;
+  CPU RESET preserves raster phase. Timing advances during STOP and interrupt
+  entry. Events are delivered at instruction boundaries; video rendering and
+  bus-contention timing are not implemented.
+- Forty-nine synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
@@ -85,13 +92,14 @@ tests verify the implemented subset, not full hardware parity.
 
 ## Verified on 2026-11-27
 
-`swift test` passed all forty-five tests (debug and release). Six serial tests
-cover edges, bit order, restart/acknowledgement, reset, and level-1 STOP wakeup.
+`swift test` passed all forty-nine tests (debug and release). Four raster tests
+cover exact edges over three frames, STOP wakeup, external reset and CPU RESET.
+Six serial tests cover edges, bit order, restart/acknowledgement and reset.
 The supplied
 524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
 probe loaded PC `0040002A` and SSP `A49F9914`. With idle SCC decoding it passes
 the previous unmapped read at `$9FFFF7`. Debug and release probes both exhaust
-a 20,000,000-instruction budget at PC `00403364` after 257,031,744 CPU clocks,
+a 20,000,000-instruction budget at PC `00403364` after 257,340,756 CPU clocks,
 with overlay off, SR `$2000`, VIA ACR `$1C`, IER `$07` and IFR `$00`.
 No host diagnostic occurs in those runs. Budget exhaustion is not a successful
 boot; the guest is in a polling loop whose missing event still needs diagnosis.
@@ -99,9 +107,9 @@ boot; the guest is in a polling loop whose missing event still needs diagnosis.
 ## Next work
 
 Implement the ADB modem and its CB1/CB2 clock/data wiring, then recheck the
-polling loop at `$403364`. VIA external shifting alone does not advance this
-boundary: no modem currently drives its clock. VBL and one-second interrupts
-on CA1/CA2, RTC and ADB devices are still missing.
+polling loop at `$403364`. External shifting and VBL timing do not move the
+20-million-instruction endpoint beyond this loop. No modem currently drives
+CB1. One-second interrupts on CA2, RTC and ADB devices are still missing.
 SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
 `IMG/macos755.img` is present but is not loaded, modified or committed by this
 stage. Booting it requires storage support and the remaining machine devices.
