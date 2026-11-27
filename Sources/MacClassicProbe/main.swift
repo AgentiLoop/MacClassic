@@ -34,7 +34,7 @@ while index < arguments.count {
     case "--resolution":
         index += 1
         guard index < arguments.count, let mode = ClassicVideoMode(rawValue: arguments[index]) else {
-            print("--resolution requires 512x342 or 800x600 (experimental monochrome).")
+            print("--resolution requires 512x342, 800x600 or 1024x768 (experimental monochrome).")
             exit(2)
         }
         videoMode = mode
@@ -57,7 +57,7 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--disk image (read-only)] [--display] [--resolution 512x342|800x600] [--snapshot path.png]")
+    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--disk image (read-only)] [--display] [--resolution 512x342|800x600|1024x768] [--snapshot path.png]")
     exit(2)
 }
 guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit > 0 else {
@@ -69,7 +69,7 @@ do {
     let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
     var machine = try MacintoshClassic(rom: rom, videoMode: videoMode)
     if videoMode != .classic {
-        print("Experimental 800×600 monochrome desktop: ROM patched in memory only; fixed-screen software may be incompatible.")
+        print("Experimental \(videoMode.width)×\(videoMode.height) monochrome desktop: ROM patched in memory only; fixed-screen software may be incompatible.")
     }
     if let diskPath {
         let image = Array(try Data(contentsOf: URL(fileURLWithPath: diskPath)))
