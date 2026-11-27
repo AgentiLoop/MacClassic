@@ -61,6 +61,7 @@ public struct MacintoshClassic {
 
     private mutating func advance(_ clocks: Int) {
         elapsedClocks += UInt64(clocks)
+        bus.advanceADB(clocks)
         viaClockRemainder += clocks
         bus.via.tick(count: viaClockRemainder / Self.clocksPerVIATick)
         viaClockRemainder %= Self.clocksPerVIATick
