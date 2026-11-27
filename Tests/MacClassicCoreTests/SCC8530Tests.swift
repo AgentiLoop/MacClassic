@@ -102,10 +102,8 @@ private func readSCC(_ scc: inout SCC8530, _ register: UInt8,
 
 @Test func sccActiveOperationsFailWithoutMutation() throws {
     let cases: [(UInt8, UInt8, SCC8530.UnsupportedOperation)] = [
-        (0, 0x18, .command(0x18)), (0, 0x80, .command(0x80)),
-        (3, 1, .receive), (5, 8, .transmit), (5, 0x10, .transmit),
-        (8, 0x55, .transfer), (14, 1, .baudGenerator),
-        (14, 0x10, .loopback), (14, 0x20, .clockRecovery)
+        (0, 0x18, .command(0x18)), (5, 0x10, .transmit),
+        (8, 0x55, .transfer), (14, 0x10, .loopback)
     ]
     for (register, value, error) in cases {
         var scc = SCC8530()
@@ -123,6 +121,72 @@ private func readSCC(_ scc: inout SCC8530, _ register: UInt8,
         #expect(scc.readControl(channel: .a) == 0x44)
     }
     try configureSCC(&scc, 14, 0x60) // disable DPLL, no clock generation
+}
+
+private func sdlcSCC() throws -> SCC8530 {
+    var scc = SCC8530()
+    for (register, value): (UInt8, UInt8) in [(4, 0x20), (3, 0xDD), (5, 0x6B),
+                                             (11, 0x70), (12, 6), (13, 0), (14, 0x41)] {
+        try configureSCC(&scc, register, value, channel: .b)
+    }
+    return scc
+}
+
+@Test func sccDisconnectedReceiverRemainsInHunt() throws {
+    var scc = try sdlcSCC()
+    for command: UInt8 in [0x20, 0x40, 0x60, 0x80, 0xA0, 0xC0, 0xE0] {
+        try configureSCC(&scc, 14, command | 1, channel: .b)
+        scc.advance(10000)
+        #expect(scc.readControl(channel: .b) & 0x11 == 0x10)
+        #expect(scc.readData(channel: .b) == 0)
+    }
+    #expect(scc.readControl(channel: .a) == 0x44)
+    try configureSCC(&scc, 4, 0x4C, channel: .b)
+    #expect(scc.readControl(channel: .b) & 0x10 == 0)
+}
+
+@Test func sccSDLCBufferDrainCRCAndReset() throws {
+    var scc = try sdlcSCC()
+    try scc.writeControl(0x80, channel: .b) // reset TX CRC
+    try scc.writeData(0x81, channel: .b)
+    #expect(scc.readControl(channel: .b) & 4 == 0)
+    let full = scc
+    #expect(throws: SCC8530.UnsupportedOperation.transfer) { try scc.writeData(0, channel: .b) }
+    #expect(scc == full)
+    scc.advance(1)
+    #expect(scc.readControl(channel: .b) & 4 == 4)
+    try configureSCC(&scc, 8, 0x82, channel: .b) // indirect data register
+    try scc.writeControl(0xC0, channel: .b) // arm EOM
+    #expect(scc.readControl(channel: .b) & 0x44 == 0)
+    scc.advance(272) // first byte needs ceil(4096 / 15) CPU clocks
+    #expect(scc.readControl(channel: .b) & 4 == 0)
+    scc.advance(1)
+    #expect(scc.readControl(channel: .b) & 0x44 == 4)
+    scc.advance(272)
+    #expect(scc.readControl(channel: .b) & 0x40 == 0)
+    scc.advance(1)
+    #expect(scc.readControl(channel: .b) & 0x44 == 0x40)
+    scc.advance(545)
+    #expect(scc.readControl(channel: .b) & 4 == 0)
+    scc.advance(1)
+    #expect(scc.readControl(channel: .b) & 0x44 == 0x44)
+    #expect(scc.readControl(channel: .b) & 1 == 0)
+    try scc.writeData(0x83, channel: .b)
+    try configureSCC(&scc, 9, 0x40)
+    scc.advance(10000)
+    #expect(scc.readControl(channel: .b) == 0x44)
+}
+
+@Test func sccBRGDisablePausesTransmission() throws {
+    var scc = try sdlcSCC()
+    try scc.writeData(1, channel: .b)
+    try scc.writeControl(0xC0, channel: .b)
+    try configureSCC(&scc, 14, 0, channel: .b)
+    scc.advance(10000)
+    #expect(scc.readControl(channel: .b) & 0x44 == 0)
+    try configureSCC(&scc, 14, 1, channel: .b)
+    scc.advance(820)
+    #expect(scc.readControl(channel: .b) & 0x44 == 0x44)
 }
 
 private func sccROM() -> [UInt8] {
