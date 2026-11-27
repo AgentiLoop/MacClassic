@@ -4,9 +4,10 @@
 /// flag on reaching $FFFF, N+2 ticks after the high-byte write; timer 1 then reloads
 /// from its latch (in one-shot mode too, without a further interrupt).
 ///
-/// Not modelled yet: the shift register only stores its value (no shifting, no SR
-/// interrupt), timer 2 pulse counting on PB6, PB7 output from timer 1, CA2/CB2 output
-/// modes and the port input latches.
+/// External CB1 shifting follows MAME's shift_in/shift_out and write_cb1: input
+/// on rising edges, output on falling edges, with an IRQ every eight bits.
+/// Not modelled yet: internally clocked shifting, timer 2 pulse counting on PB6,
+/// PB7 output from timer 1, CA2/CB2 handshake output modes and port input latches.
 public struct VIA6522: Equatable, Sendable {
     public enum Register: Int, Sendable {
         case orb = 0, ora, ddrb, ddra, t1cl, t1ch, t1ll, t1lh, t2cl, t2ch, sr, acr, pcr, ifr, ier, oraNoHandshake
@@ -32,6 +33,9 @@ public struct VIA6522: Equatable, Sendable {
     public var inputA: UInt8 = 0xFF
     public var inputB: UInt8 = 0xFF
     public private(set) var shiftRegister: UInt8 = 0
+    /// Serial output latch, separate from the external CB2 input level.
+    public private(set) var serialOutput = true
+    private var shiftCounter = 8
     public private(set) var auxiliaryControl: UInt8 = 0
     public private(set) var peripheralControl: UInt8 = 0
     public private(set) var interruptEnable: UInt8 = 0
@@ -65,6 +69,7 @@ public struct VIA6522: Equatable, Sendable {
         auxiliaryControl = 0; peripheralControl = 0; interruptEnable = 0; flags = 0
         timer1Armed = false; timer1Reload = false; timer1Delay = false
         timer2Armed = false; timer2Delay = false
+        serialOutput = true
     }
 
     public mutating func read(_ register: Register) -> UInt8 {
@@ -89,6 +94,9 @@ public struct VIA6522: Equatable, Sendable {
             return UInt8(truncatingIfNeeded: timer2Counter)
         case .t2ch: return UInt8(timer2Counter >> 8)
         case .sr:
+            if auxiliaryControl & 0x1C == 0x0C || auxiliaryControl & 0x1C == 0x1C {
+                shiftCounter = 8
+            }
             flags &= ~Interrupt.shiftRegister
             return shiftRegister
         case .acr: return auxiliaryControl
@@ -125,8 +133,11 @@ public struct VIA6522: Equatable, Sendable {
             timer2Armed = true; timer2Delay = true
         case .sr:
             shiftRegister = value
+            shiftCounter = 8
             flags &= ~Interrupt.shiftRegister
-        case .acr: auxiliaryControl = value
+        case .acr:
+            auxiliaryControl = value
+            if [UInt8(0x04), 0x08, 0x0C].contains(value & 0x1C) { serialOutput = true }
         case .pcr: peripheralControl = value
         case .ifr: flags &= ~(value & 0x7F)
         case .ier:
@@ -181,6 +192,19 @@ public struct VIA6522: Equatable, Sendable {
         case .cb2: (positiveEdge, isInput, flag) = (pcr & 0x40 != 0, pcr & 0x80 == 0, Interrupt.cb2)
         }
         if isInput && high == positiveEdge { flags |= flag }
+        guard line == .cb1 else { return }
+        let mode = auxiliaryControl & 0x1C
+        if mode == 0x1C && !high {
+            serialOutput = shiftRegister & 0x80 != 0
+            shiftRegister = (shiftRegister << 1) | (serialOutput ? 1 : 0)
+        } else if (mode == 0x0C || mode == 0) && high {
+            // Disabled mode still samples CB2, but never raises a shift IRQ.
+            shiftRegister = (shiftRegister << 1) | (lines[.cb2] == true ? 1 : 0)
+        } else {
+            return
+        }
+        shiftCounter = (shiftCounter - 1) & 7
+        if shiftCounter == 0 && mode != 0 { flags |= Interrupt.shiftRegister }
     }
 
     /// Accessing ORA/ORB clears CA1/CB1 and, unless PCR makes it "independent", CA2/CB2.
