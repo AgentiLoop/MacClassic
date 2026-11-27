@@ -73,8 +73,7 @@ public struct MacintoshBus: M68KBus {
         case 0x400000..<0x500000:
             return rom[Int(address) & (Self.romSize - 1)]
         case Self.scsiRange:
-            let value = try readSCSI(at: address)
-            return address & 1 == 0 ? value : 0
+            return address & 1 == 0 ? try readSCSI(at: address) : 0
         case Self.sccReadRange:
             // Only the upper read lane is connected; the other lane has no side effects.
             return address & 1 == 0 ? readSCC(at: address) : 0
@@ -203,7 +202,7 @@ public struct MacintoshBus: M68KBus {
     private mutating func readSCSI(at address: UInt32) throws -> UInt8 {
         let register = NCR53C80.Register(rawValue: Int((address >> 4) & 7))!
         if address & 0x200 != 0 && register == .inputData {
-            throw MacintoshBusError.unsupportedSCSIPseudoDMA(address)
+            return try scsi.readDMA()
         }
         return scsi.read(register)
     }
@@ -211,7 +210,7 @@ public struct MacintoshBus: M68KBus {
     private mutating func writeSCSI(_ value: UInt8, at address: UInt32) throws {
         let register = NCR53C80.Register(rawValue: Int((address >> 4) & 7))!
         if address & 0x200 != 0 && register == .data {
-            throw MacintoshBusError.unsupportedSCSIPseudoDMA(address)
+            return try scsi.writeDMA(value)
         }
         try scsi.write(value, to: register)
     }
