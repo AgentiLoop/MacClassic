@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import MacClassicCore
 
 func screenImage(_ bus: MacintoshBus) -> CGImage {
@@ -24,6 +25,7 @@ private final class ScreenView: NSView {
     var onRelease: (() -> Void)?
     private var tracking: NSTrackingArea?
     private var hostCursorHidden = false
+    private var inputReleased = false
     private var mouseDown = false
     private var remainder = NSPoint.zero
     private var modifiers: NSEvent.ModifierFlags = []
@@ -49,7 +51,7 @@ private final class ScreenView: NSView {
     }
 
     func updateHostCursor() {
-        guard let window, window.isKeyWindow else {
+        guard !inputReleased, let window, window.isKeyWindow else {
             setHostCursorHidden(false)
             return
         }
@@ -59,7 +61,6 @@ private final class ScreenView: NSView {
 
     override func mouseEntered(with event: NSEvent) { updateHostCursor() }
     override func mouseExited(with event: NSEvent) { setHostCursorHidden(false) }
-
 
     private func guestKey(_ code: UInt16) -> UInt8? {
         // Handler-1 ADB keyboards use the original compact keyboard arrow codes.
@@ -74,21 +75,32 @@ private final class ScreenView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == UInt16(kVK_Escape) {
+            releaseInput()
+            return
+        }
+        guard !inputReleased else { return }
         if !event.isARepeat, let code = guestKey(event.keyCode) { onKey?(code, true) }
     }
 
     override func keyUp(with event: NSEvent) {
+        guard !inputReleased, event.keyCode != UInt16(kVK_Escape) else { return }
         if let code = guestKey(event.keyCode) { onKey?(code, false) }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.keyCode == UInt16(kVK_Escape) {
+            keyDown(with: event)
+            return true
+        }
         // Leave Command-Q to the host; forward other Command combinations.
-        guard event.modifierFlags.contains(.command), event.keyCode != 12 else { return false }
+        guard !inputReleased, event.modifierFlags.contains(.command), event.keyCode != 12 else { return false }
         keyDown(with: event)
         return true
     }
 
     override func flagsChanged(with event: NSEvent) {
+        guard !inputReleased else { return }
         for (flag, code): (NSEvent.ModifierFlags, UInt8) in [(.command, 0x37),
                 (.shift, 0x38), (.capsLock, 0x39), (.option, 0x3A), (.control, 0x36)] {
             if modifiers.contains(flag) != event.modifierFlags.contains(flag) {
@@ -100,7 +112,7 @@ private final class ScreenView: NSView {
 
     private func moveMouse(_ event: NSEvent) {
         updateHostCursor()
-        guard bounds.width > 0, bounds.height > 0 else { return }
+        guard !inputReleased, bounds.width > 0, bounds.height > 0 else { return }
         remainder.x += event.deltaX * 512 / bounds.width
         remainder.y += event.deltaY * 342 / bounds.height
         let dx = Int(remainder.x), dy = Int(remainder.y)
@@ -113,15 +125,23 @@ private final class ScreenView: NSView {
     override func mouseDragged(with event: NSEvent) { moveMouse(event) }
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if inputReleased {
+            inputReleased = false
+            flagsChanged(with: event)
+            updateHostCursor()
+            return // The resume click is not a guest click.
+        }
         mouseDown = true
         onMouse?(0, 0, true)
     }
     override func mouseUp(with event: NSEvent) {
+        guard !inputReleased, mouseDown else { return }
         mouseDown = false
         onMouse?(0, 0, false)
     }
 
     func releaseInput() {
+        inputReleased = true
         setHostCursorHidden(false)
         modifiers = []
         mouseDown = false
