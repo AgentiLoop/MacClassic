@@ -11,6 +11,11 @@ func report(_ machine: MacintoshClassic) {
     print(String(format: "VIA ORA=%02X DDRA=%02X ORB=%02X DDRB=%02X ACR=%02X PCR=%02X IER=%02X IFR=%02X T1=%04X T2=%04X",
                  via.outputA, via.directionA, via.outputB, via.directionB, via.auxiliaryControl,
                  via.peripheralControl, via.interruptEnable, via.interruptFlags, via.timer1Counter, via.timer2Counter))
+    if let disk = machine.bus.scsi.disk {
+        print("SCSI commands=\(disk.commandCount) bytesRead=\(disk.bytesRead) lastCDB=\(disk.lastCommand.map { String(format: "%02X", $0) }.joined(separator: " "))")
+        var scsi = machine.bus.scsi
+        print("SCSI ICR=\(hex(UInt32(scsi.read(.initiatorCommand)))) mode=\(hex(UInt32(scsi.mode))) TCR=\(hex(UInt32(scsi.targetCommand))) bus=\(hex(UInt32(scsi.read(.busStatus)))) status=\(hex(UInt32(scsi.read(.busAndStatus))))")
+    }
     for index in 0..<8 {
         print("D\(index)=\(hex(machine.cpu[data: index])) A\(index)=\(hex(machine.cpu[address: index]))")
     }
@@ -20,10 +25,18 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 var positional: [String] = []
 var display = false
 var snapshot: String?
+var diskPath: String?
 var index = 0
 while index < arguments.count {
     switch arguments[index] {
     case "--display": display = true
+    case "--disk":
+        index += 1
+        guard index < arguments.count else {
+            print("--disk requires an image path.")
+            exit(2)
+        }
+        diskPath = arguments[index]
     case "--snapshot":
         index += 1
         guard index < arguments.count else {
@@ -36,7 +49,7 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--display] [--snapshot path.png]")
+    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--disk image (read-only)] [--display] [--snapshot path.png]")
     exit(2)
 }
 guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit > 0 else {
@@ -47,6 +60,11 @@ guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit >
 do {
     let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
     var machine = try MacintoshClassic(rom: rom)
+    if let diskPath {
+        let image = Array(try Data(contentsOf: URL(fileURLWithPath: diskPath)))
+        try machine.bus.scsi.attachDisk(image)
+        print("Attached read-only SCSI ID 0: \(diskPath) (\(image.count) bytes)")
+    }
     print("Reset PC=\(hex(machine.cpu.programCounter)) SSP=\(hex(machine.cpu.supervisorStackPointer)) ROM=\(rom.count) bytes")
     if display {
         ClassicDisplay(machine: machine, limit: limit, snapshot: snapshot).run()
