@@ -19,8 +19,10 @@ dismisses each. These also occurred in the default mode.
 
 - Only the unmodified A49F9914 Classic ROM is accepted for experimental mode.
   SHA-256: `c1c47260bacac2473e21849925fbfdf48e5ab584aaef7c6d54569d0cb6b41cce`.
-- Patches affect an in-memory copy, never the ROM file. Disk attachment remains
-  read-only. No Macintosh-specific changes belong in shared M68K.
+- Patches affect an in-memory copy, never the ROM file. `--disk` remains
+  read-only; `--writable-disk` modifies an explicitly selected working copy
+  (see README for copying, persistence and shutdown precautions).
+  No Macintosh-specific changes belong in shared M68K.
 - Both experimental bitmaps are one bit per pixel: 800×600 uses 100 bytes per row
   and 60,000 visible bytes; 1024×768 uses 128 bytes per row and 98,304 visible bytes.
   A 256 KiB video aperture begins at `$540000`. The extra space permits ROM
