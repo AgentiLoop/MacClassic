@@ -63,7 +63,8 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   input is assumed high. Enhanced-mode unlock/exit, phase/setup registers, mode
   set/clear, 16-byte parameter RAM with a shared wrapping cursor, read aliases,
   empty-FIFO status and read-to-clear underrun errors are implemented.
-  Motor activation, action-bit transfers and FIFO writes still report explicit
+  Enhanced drive-enable/selection bits latch without supplying disk data.
+  IWM motor activation, action-bit transfers and FIFO writes still report explicit
   errors without mutation. No drive mechanics, disk timing or disk data are modelled.
   Reset clears all local state, including the error latch (a model policy).
 - Idle SCC8530 serial-controller registers: reads at `$900000–$9FFFFF` on the
@@ -91,7 +92,7 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   Undriven state pins are assumed pulled high. State changes replace an unfinished
   transfer; idle and either reset cancel it. This is not PIC firmware emulation
   or hardware-accurate timing. Transfers advance during STOP and interrupt entry.
-- Sixty-one synthetic tests independent of any copyrighted ROM.
+- Sixty-two synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
@@ -101,9 +102,12 @@ validation. SCSI decoding and IRQ priority were checked against `macse_scsi_r/w`
 `field_interrupts` and `mac_via_out_b_se`; pseudo-DMA aliases against
 `src/mame/apple/macscsi.cpp`. SWIM idle behavior was checked against
 `src/devices/machine/swim1.cpp` (`device_reset`, `read`, `iwm_control`,
-`iwm_mode_w`); bus lanes against `mac_iwm_r/w`. Enhanced-mode handlers
-`ism_read/write` and unlock logic were retrieved and checked on 2026-11-27
-against MAME's primary `swim1.cpp` source. Unsupported active operations
+`iwm_mode_w`); bus lanes against `mac_iwm_r/w`. Cycle 8 retrieved MAME's
+primary `src/devices/machine/swim1.cpp` using web.run: lines 334–335 gate
+selection with $80, 345–379 separate action-bit transfers, and 221–247
+handle absent-drive/empty-FIFO status. This supports the enhanced no-drive
+latch implementation, not physical hardware validation. Earlier retrieval
+claims without supporting results are not verified provenance. Unsupported active operations
 are intentionally rejected rather than implementing MAME's transfer engine.
 SCC register selection, aliases
 and reset masks follow `src/devices/machine/z80scc.cpp`; SCC ranges and lanes
@@ -112,9 +116,9 @@ tests verify the implemented subset, not full hardware parity.
 
 ## Verified on 2026-11-27
 
-`swift test` passed all sixty-one tests (debug and release). Five new enhanced
+`swift test` passed all sixty-two tests (debug and release). Six enhanced
 SWIM tests cover parameter wrap/rewind, aliases/masks, FIFO error acknowledgement,
-atomic rejection, bus lanes and reset paths. Seven ADB tests
+no-drive enable/selection, atomic rejection with enable set, bus lanes and resets. Seven ADB tests
 cover all 256 command bytes, completion boundaries, empty replies, listen data,
 clock chunking, cancellation, bus lanes/DDRs, STOP wakeup and both reset paths.
 Four raster and six VIA serial tests remain green.
@@ -128,8 +132,9 @@ SR is `$2308`, VIA ACR `$0C`, IER `$07`, IFR `$00`. The emulator does not boot.
 
 ## Next work
 
-Investigate the SWIM motor-enable access reached at `$435A80`, then implement
-appropriate no-drive selection/motor behavior without fabricating disk transfers.
+Enhanced enable support did not advance the ROM boundary. Investigate the
+remaining IWM motor-enable rejection (`SWIM.swift:90–92`) at `$435A80` and
+preceding mode transitions, then implement no-drive behavior without fake transfers.
 One-second interrupts on CA2, RTC and actual ADB keyboard/mouse devices
 are still missing.
 SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
