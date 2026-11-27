@@ -25,7 +25,9 @@ private final class ScreenView: NSView {
     var onRelease: (() -> Void)?
     private var tracking: NSTrackingArea?
     private var hostCursorHidden = false
-    private var inputReleased = false
+    private var inputReleased = false {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
     private var mouseDown = false
     private var remainder = NSPoint.zero
     private var modifiers: NSEvent.ModifierFlags = []
@@ -36,7 +38,7 @@ private final class ScreenView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited,
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate,
                                   .activeInKeyWindow, .inVisibleRect, .enabledDuringMouseDrag],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
@@ -44,10 +46,24 @@ private final class ScreenView: NSView {
         updateHostCursor()
     }
 
+    private static let invisibleCursor = NSCursor(
+        image: NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in true },
+        hotSpot: .zero)
+
+    override func resetCursorRects() {
+        let cursor = !inputReleased && window?.isKeyWindow == true
+            ? Self.invisibleCursor : NSCursor.arrow
+        addCursorRect(visibleRect, cursor: cursor)
+    }
+
+    override func cursorUpdate(with event: NSEvent) { updateHostCursor() }
+
     private func setHostCursorHidden(_ hidden: Bool) {
-        guard hostCursorHidden != hidden else { return }
-        hostCursorHidden = hidden
-        if hidden { NSCursor.hide() } else { NSCursor.unhide() }
+        if hostCursorHidden != hidden {
+            hostCursorHidden = hidden
+            window?.invalidateCursorRects(for: self)
+        }
+        (hidden ? Self.invisibleCursor : NSCursor.arrow).set()
     }
 
     func updateHostCursor() {
