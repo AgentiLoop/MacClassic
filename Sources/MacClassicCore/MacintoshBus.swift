@@ -41,6 +41,25 @@ public struct MacintoshBus: M68KBus {
     private let rom: [UInt8]
     private var ram = [UInt8](repeating: 0, count: ramSize)
 
+    public static let screenWidth = 512
+    public static let screenHeight = 342
+
+    /// MAME mac128.cpp screen_update_mac: RAM-relative buffers, selected by VIA PA6.
+    /// An undriven PA6 is assumed high, selecting the main buffer after reset.
+    public var screenBase: UInt32 {
+        let main = (via.outputA | ~via.directionA) & 0x40 != 0
+        return UInt32(Self.ramSize - (main ? 0x5900 : 0xD900))
+    }
+
+    /// Top-down 8-bit grayscale snapshot: MSB first, one is black, zero is white.
+    /// Video reads physical RAM even while the CPU sees the startup ROM overlay.
+    public func screenPixels() -> [UInt8] {
+        let base = Int(screenBase)
+        return (0..<(Self.screenWidth * Self.screenHeight)).map { pixel in
+            ram[base + pixel / 8] & (0x80 >> (pixel & 7)) == 0 ? 255 : 0
+        }
+    }
+
     public init(rom: [UInt8]) throws {
         guard rom.count == Self.romSize else { throw MacintoshBusError.invalidROMSize(rom.count) }
         self.rom = rom
