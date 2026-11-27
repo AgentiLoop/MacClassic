@@ -57,22 +57,26 @@ import MacClassicCore
     var swim = SWIM()
     try swim.write(0, to: 13)
     try swim.write(0x40, to: 15)
-    _ = try swim.read(15) // read's zero advances the second unlock bit
+    _ = try swim.read(15) // Read supplies the second unlock bit.
     try swim.write(0x40, to: 15)
-    let before = swim
-    #expect(throws: SWIM.UnsupportedOperation.enhancedMode) { try swim.write(0x40, to: 15) }
-    #expect(swim == before)
-    _ = try swim.read(0) // intervening switch cancels the sequence
+    #expect(!swim.isEnhanced)
     try swim.write(0x40, to: 15)
-    try swim.write(0x40, to: 15) // wrong second bit cancels, not a new first bit
+    #expect(swim.isEnhanced)
+    #expect(try swim.read(6) == 0x40)
+    try swim.write(0x40, to: 6) // Return to IWM without resetting its registers.
+    #expect(!swim.isEnhanced && swim.mode == 0x40)
+    for value: UInt8 in [0x40, 0, 0x40] { try swim.write(value, to: 15) }
+    _ = try swim.read(0) // Intervening switch cancels the sequence.
+    try swim.write(0x40, to: 15)
+    try swim.write(0x40, to: 15) // Wrong second bit cancels, not a new first bit.
     try swim.write(0, to: 15)
     try swim.write(0x40, to: 15)
     try swim.write(0x40, to: 15)
+    #expect(!swim.isEnhanced)
     swim.reset()
     #expect(swim == SWIM())
-    for value: UInt8 in [0x40, 0, 0x40] { try swim.write(value, to: 15) }
-    // Unlock detection does not require Q6 to be high.
-    #expect(throws: SWIM.UnsupportedOperation.enhancedMode) { try swim.write(0x40, to: 15) }
+    for value: UInt8 in [0x40, 0, 0x40, 0x40] { try swim.write(value, to: 15) }
+    #expect(swim.isEnhanced) // Q6 need not be high.
 }
 
 private func swimROM() -> [UInt8] {
@@ -109,9 +113,8 @@ private func swimROM() -> [UInt8] {
     try bus.writeWord(0x0040, at: 0xD01E00)
     #expect(try bus.readWord(at: 0xD01E00) == 0xBFBF) // second unlock bit, once only
     try bus.writeWord(0x0040, at: 0xD01E00)
-    #expect(throws: SWIM.UnsupportedOperation.enhancedMode) {
-        try bus.writeWord(0x0040, at: 0xD01E00)
-    }
+    try bus.writeWord(0x0040, at: 0xD01E00)
+    #expect(bus.swim.isEnhanced)
     bus.resetDevices()
     #expect(bus.swim == SWIM())
     #expect(throws: SWIM.UnsupportedOperation.motorActivation) { try bus.readWord(at: 0xD01200) }
