@@ -4,6 +4,7 @@ public enum MacintoshBusError: Error, Equatable {
     case invalidROMSize(Int)
     case unmappedRead(UInt32)
     case unmappedWrite(UInt32, UInt8)
+    case unsupportedSCSIPseudoDMA(UInt32)
 }
 
 /// Initial 4 MiB Macintosh Classic bus. Unimplemented devices stop execution with
@@ -15,6 +16,12 @@ public struct MacintoshBus: M68KBus {
     public static let absentHighMemory: Range<UInt32> = 0xF00000..<0xFFFFF0
     /// MAME macse_map: the 6522 VIA at $E80000–$EFFFFF.
     public static let viaRange: Range<UInt32> = 0xE80000..<0xF00000
+    public static let scsiRange: Range<UInt32> = 0x580000..<0x600000
+    public var scsi = NCR53C80()
+    /// PB6 gates SCSI IRQ active-low; an input DDR bit is not driven low.
+    public var scsiInterruptEnabled: Bool {
+        via.directionB & 0x40 != 0 && via.outputB & 0x40 == 0
+    }
     public private(set) var overlayEnabled = true
     /// Port inputs follow MAME's SE/Classic handlers: PA reads $81 (mac_via_in_a);
     /// PB bit 3 is high while no ADB interrupt is pending and the RTC data bit (0) is
@@ -40,6 +47,9 @@ public struct MacintoshBus: M68KBus {
             return overlayEnabled ? rom[Int(address) & (Self.romSize - 1)] : ram[Int(address)]
         case 0x400000..<0x500000:
             return rom[Int(address) & (Self.romSize - 1)]
+        case Self.scsiRange:
+            let value = try readSCSI(at: address)
+            return address & 1 == 0 ? value : 0
         case Self.viaRange:
             return via.read(Self.viaRegister(address))
         case Self.absentHighMemory:
@@ -62,6 +72,8 @@ public struct MacintoshBus: M68KBus {
             ram[Int(address)] = value
         case 0x400000..<0x500000:
             break // ROM is read-only.
+        case Self.scsiRange:
+            try writeSCSI(value, at: address)
         case Self.viaRange:
             // The 68000 puts a byte on both data lanes, so either address reaches the VIA.
             via.write(value, to: Self.viaRegister(address))
@@ -75,6 +87,9 @@ public struct MacintoshBus: M68KBus {
     /// The VIA sits on D8–D15 and is accessed once per bus cycle: a word read returns
     /// the register in both bytes (as MAME mac_via_r does), a word write uses the upper byte.
     public mutating func readWord(at address: UInt32) throws -> UInt16 {
+        if Self.scsiRange.contains(address & 0x00FF_FFFF) {
+            return UInt16(try readSCSI(at: address & 0x00FF_FFFF)) << 8
+        }
         if Self.viaRange.contains(address & 0x00FF_FFFF) {
             let value = UInt16(try readByte(at: address))
             return value << 8 | value
@@ -87,6 +102,9 @@ public struct MacintoshBus: M68KBus {
     }
 
     public mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
+        if Self.scsiRange.contains(address & 0x00FF_FFFF) {
+            return try writeSCSI(UInt8(value >> 8), at: address & 0x00FF_FFFF)
+        }
         if Self.viaRange.contains(address & 0x00FF_FFFF) {
             return try writeByte(UInt8(value >> 8), at: address)
         }
@@ -102,6 +120,26 @@ public struct MacintoshBus: M68KBus {
     public mutating func resetDevices() {
         overlayEnabled = true
         via.reset()
+        scsi.reset()
+    }
+
+    // MAME macse_scsi_r/w and macscsi wrappers: A4–A6 select the register;
+    // A9 selects pseudo-DMA for input-data reads/output-data writes only.
+    // Reads occupy D8–D15; byte writes are smeared across both data lanes.
+    private mutating func readSCSI(at address: UInt32) throws -> UInt8 {
+        let register = NCR53C80.Register(rawValue: Int((address >> 4) & 7))!
+        if address & 0x200 != 0 && register == .inputData {
+            throw MacintoshBusError.unsupportedSCSIPseudoDMA(address)
+        }
+        return scsi.read(register)
+    }
+
+    private mutating func writeSCSI(_ value: UInt8, at address: UInt32) throws {
+        let register = NCR53C80.Register(rawValue: Int((address >> 4) & 7))!
+        if address & 0x200 != 0 && register == .data {
+            throw MacintoshBusError.unsupportedSCSIPseudoDMA(address)
+        }
+        try scsi.write(value, to: register)
     }
 
     /// Register select is A9–A12 (MAME mac_via_r: word offset >> 8), so the ROM's
