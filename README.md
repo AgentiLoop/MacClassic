@@ -32,7 +32,17 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   its map comment calls the range "Open bus???". Returning 0 is an assumption,
   not an electrical open-bus model. The autovector range `$FFFFF0–$FFFFFF` is
   still undecoded and reports an error.
-- Eight synthetic tests independent of any copyrighted ROM.
+- 6522 VIA at `$E80000–$EFFFFF` (`VIA6522.swift`): register select on A9–A12,
+  upper data lane (word reads return the register in both bytes, word writes use
+  the upper byte), ports with DDRs, IER/IFR, timer 1 one-shot and free-running,
+  timer 2 one-shot, CA1/CA2/CB1/CB2 edge flags, and reset via the RESET
+  instruction. It is ticked once per 10 CPU clocks, also while the CPU is
+  stopped, and its IRQ is presented to the CPU at level 1. Timing follows MAME
+  `6522via.cpp`: a timer flags N+2 ticks after its high-byte write.
+  Port inputs are PA `$81`, PB `$08` (MAME's SE/Classic handlers; RTC data reads 0).
+  Not modelled: shift-register shifting (ADB), timer 2 PB6 pulse counting, PB7
+  timer output, CA2/CB2 output modes, input latching, VIA bus wait states.
+- Seventeen synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
@@ -42,18 +52,18 @@ validation. The current tests verify the implemented policy, not hardware parity
 
 ## Verified on 2026-11-27
 
-`swift test` passed all eight tests (debug and release). The supplied
+`swift test` passed all seventeen tests (debug and release). The supplied
 524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
-probe loaded PC `0040002A` and SSP `A49F9914`. The ROM reads `$F80000`,
-compares it with `$55AAAA55`, and takes the normal branch at `$401BF8`. After
-15 instructions / 154 CPU clocks it halts at PC `00401C14` on a byte write of
-`$18` to `00EFE7FE` (VIA range). This is an expected diagnostic for missing
-hardware, not a successful boot.
+probe loaded PC `0040002A` and SSP `A49F9914`. With the VIA in place it runs
+524,322 instructions (4,456,798 CPU clocks) and halts at PC `00401C7A` on a
+read of `$5FEF10`, in the SCSI range `$580000–$5FFFFF` of MAME's `macse_map`.
+The overlay is still on at that point. This is an expected diagnostic for
+missing hardware, not a successful boot.
 
 ## Next work
 
-Implement the 6522 VIA (next access: write at `$EFE7FE`), then timers/interrupts,
-RTC/ADB, SCC, SWIM floppy and SCSI support.
+SCSI (NCR 53C80 at `$580000`; next access: read at `$5FEF10`), then the VBL and
+one-second interrupts on CA1/CA2, RTC, ADB, SCC, SWIM floppy.
 Video, audio, storage images, input, real-time pacing and a macOS window are not
 implemented. Address-map mirrors and bus timing also require hardware validation.
 Do not put any of these Macintosh devices in the shared M68K package.
