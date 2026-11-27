@@ -41,7 +41,9 @@ public struct MacintoshClassic {
             executedInstructions += 1
         }
         advance(clocks)
-        if bus.via.interruptRequested, try cpu.interrupt(level: 1, memory: &bus) {
+        let interruptLevel = bus.scsi.interruptRequested && bus.scsiInterruptEnabled
+            ? 2 : (bus.via.interruptRequested ? 1 : 0)
+        if interruptLevel != 0, try cpu.interrupt(level: interruptLevel, memory: &bus) {
             advance(MC68000.interruptClocks)
             clocks += MC68000.interruptClocks
         }
