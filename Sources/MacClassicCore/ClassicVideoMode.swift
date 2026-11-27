@@ -5,16 +5,36 @@ import Foundation
 public enum ClassicVideoMode: String, Sendable {
     case classic = "512x342"
     case experimental800x600 = "800x600"
+    case experimental1024x768 = "1024x768"
 
-    public var width: Int { self == .classic ? 512 : 800 }
-    public var height: Int { self == .classic ? 342 : 600 }
+    public var width: Int {
+        switch self {
+        case .classic: 512
+        case .experimental800x600: 800
+        case .experimental1024x768: 1024
+        }
+    }
+    public var height: Int {
+        switch self {
+        case .classic: 342
+        case .experimental800x600: 600
+        case .experimental1024x768: 768
+        }
+    }
     public var bytesPerRow: Int { width / 8 }
     public var byteCount: Int { bytesPerRow * height }
 
     static let videoBase: UInt32 = 0x540000
     static let setupBase: UInt32 = 0x530000
-    // MOVE.L #$540000,$0824.W; RTS. Separate read-only mapping, not stolen ROM space.
-    static let setupCode: [UInt8] = [0x21, 0xFC, 0x00, 0x54, 0x00, 0x00, 0x08, 0x24, 0x4E, 0x75]
+    // Setup: MOVE.L #$540000,$0824.W; RTS.
+    // Cursor helpers: preserve the displaced instructions while loading +128 as a long.
+    static let setupCode: [UInt8] = [
+        0x21, 0xFC, 0x00, 0x54, 0x00, 0x00, 0x08, 0x24, 0x4E, 0x75,
+        // $53000A: LEA $088C.W,A0; MOVE.L #128,D0; RTS.
+        0x41, 0xF8, 0x08, 0x8C, 0x20, 0x3C, 0x00, 0x00, 0x00, 0x80, 0x4E, 0x75,
+        // $530016: MOVE.L #128,D5; MULU D5,D1; ADDA.L D1,A1; RTS.
+        0x2A, 0x3C, 0x00, 0x00, 0x00, 0x80, 0xC2, 0xC5, 0xD3, 0xC1, 0x4E, 0x75
+    ]
 
     public enum PatchError: Error, Equatable {
         case unsupportedROM
@@ -53,8 +73,16 @@ public enum ClassicVideoMode: String, Sendable {
                                 (4490, -25, -16), (4504, -19, -8)] {
             long(offset, Int(Self.videoBase) + (height / 2 + y) * bytesPerRow + (width / 2 + x) / 8)
         }
-        word(101890, 0x7000 | bytesPerRow)
-        word(102084, 0x7A00 | bytesPerRow)
+        if self == .experimental1024x768 {
+            // MOVEQ sign-extends 128; call helpers without shifting any ROM code.
+            word(101886, 0x4EB9)
+            long(101888, Int(Self.setupBase) + 10)
+            word(102084, 0x4EB9)
+            long(102086, Int(Self.setupBase) + 22)
+        } else {
+            word(101890, 0x7000 | bytesPerRow)
+            word(102084, 0x7A00 | bytesPerRow)
+        }
         word(102010, width - 32)
         word(102016, width - 32)
         word(102048, height - 16)
