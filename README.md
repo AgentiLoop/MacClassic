@@ -40,8 +40,14 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   stopped, and its IRQ is presented to the CPU at level 1. Timing follows MAME
   `6522via.cpp`: a timer flags N+2 ticks after its high-byte write.
   Port inputs are PA `$81`, PB `$08` (MAME's SE/Classic handlers; RTC data reads 0).
-  Not modelled: shift-register shifting (ADB), timer 2 PB6 pulse counting, PB7
-  timer output, CA2/CB2 output modes, input latching, VIA bus wait states.
+  External CB1 serial shifting supports MSB-first input on rising edges, rotating
+  output on falling edges, and an SR interrupt every eight bits. SR accesses
+  restart the external bit count; IFR acknowledgement does not. The output latch
+  is exposed for future ADB wiring. Disabled mode samples without an SR interrupt.
+  Not modelled: internal shift clocks, ADB modem/clock generation, timer 2 PB6
+  pulse counting, PB7 timer output, CA2/CB2 handshake output modes, input latching
+  and VIA bus wait states. External shifting follows MAME `6522via.cpp`
+  `shift_in`, `shift_out`, `write_cb1` and SR read/write handlers.
 - NCR53C80 no-target register subset at `$580000–$5FFFFF`: A4–A6 register
   selection, A9 pseudo-DMA aliases, upper-byte word transfers, reset and
   interrupt acknowledgement. VIA PB6 output-low enables SCSI IRQ at CPU level 2,
@@ -62,7 +68,7 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   errors for active receive/transmit, transfers, baud generation and loopback.
   Ports are disconnected; CTS/DCD are assumed unasserted. No serial clocks,
   incoming events or SCC interrupts are generated. Empty data reads return zero.
-- Thirty-nine synthetic tests independent of any copyrighted ROM.
+- Forty-five synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
@@ -79,7 +85,9 @@ tests verify the implemented subset, not full hardware parity.
 
 ## Verified on 2026-11-27
 
-`swift test` passed all thirty-nine tests (debug and release). The supplied
+`swift test` passed all forty-five tests (debug and release). Six serial tests
+cover edges, bit order, restart/acknowledgement, reset, and level-1 STOP wakeup.
+The supplied
 524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
 probe loaded PC `0040002A` and SSP `A49F9914`. With idle SCC decoding it passes
 the previous unmapped read at `$9FFFF7`. Debug and release probes both exhaust
@@ -90,8 +98,10 @@ boot; the guest is in a polling loop whose missing event still needs diagnosis.
 
 ## Next work
 
-Investigate the polling loop at `$403364`, then implement the missing
-VBL and one-second interrupts on CA1/CA2, RTC and ADB.
+Implement the ADB modem and its CB1/CB2 clock/data wiring, then recheck the
+polling loop at `$403364`. VIA external shifting alone does not advance this
+boundary: no modem currently drives its clock. VBL and one-second interrupts
+on CA1/CA2, RTC and ADB devices are still missing.
 SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
 `IMG/macos755.img` is present but is not loaded, modified or committed by this
 stage. Booting it requires storage support and the remaining machine devices.
