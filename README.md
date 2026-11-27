@@ -60,8 +60,12 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   switches, Q6/Q7 register selection, mode writes and reset. A9–A12 select the
   switch; word reads duplicate the byte and word writes use the lower byte,
   with one device access per word. No floppy drives are attached: the sense
-  input is assumed high. Motor activation and the enhanced-mode unlock report
-  explicit errors; active transfers, drive mechanics and enhanced mode are absent.
+  input is assumed high. Enhanced-mode unlock/exit, phase/setup registers, mode
+  set/clear, 16-byte parameter RAM with a shared wrapping cursor, read aliases,
+  empty-FIFO status and read-to-clear underrun errors are implemented.
+  Motor activation, action-bit transfers and FIFO writes still report explicit
+  errors without mutation. No drive mechanics, disk timing or disk data are modelled.
+  Reset clears all local state, including the error latch (a model policy).
 - Idle SCC8530 serial-controller registers: reads at `$900000–$9FFFFF` on the
   upper lane, writes at `$B00000–$BFFFFF` on the lower word lane. A1 selects
   channel B/A and A2 selects control/data. Includes the shared register pointer,
@@ -87,7 +91,7 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   Undriven state pins are assumed pulled high. State changes replace an unfinished
   transfer; idle and either reset cancel it. This is not PIC firmware emulation
   or hardware-accurate timing. Transfers advance during STOP and interrupt entry.
-- Fifty-six synthetic tests independent of any copyrighted ROM.
+- Sixty-one synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
@@ -97,28 +101,35 @@ validation. SCSI decoding and IRQ priority were checked against `macse_scsi_r/w`
 `field_interrupts` and `mac_via_out_b_se`; pseudo-DMA aliases against
 `src/mame/apple/macscsi.cpp`. SWIM idle behavior was checked against
 `src/devices/machine/swim1.cpp` (`device_reset`, `read`, `iwm_control`,
-`iwm_mode_w`); bus lanes against `mac_iwm_r/w`. SCC register selection, aliases
+`iwm_mode_w`); bus lanes against `mac_iwm_r/w`. Enhanced-mode handlers
+`ism_read/write` and unlock logic were retrieved and checked on 2026-11-27
+against MAME's primary `swim1.cpp` source. Unsupported active operations
+are intentionally rejected rather than implementing MAME's transfer engine.
+SCC register selection, aliases
 and reset masks follow `src/devices/machine/z80scc.cpp`; SCC ranges and lanes
 follow `macse_map`, with channel/data selection from `dc_ab_r/w`. The current
 tests verify the implemented subset, not full hardware parity.
 
 ## Verified on 2026-11-27
 
-`swift test` passed all fifty-six tests (debug and release). Seven ADB tests
+`swift test` passed all sixty-one tests (debug and release). Five new enhanced
+SWIM tests cover parameter wrap/rewind, aliases/masks, FIFO error acknowledgement,
+atomic rejection, bus lanes and reset paths. Seven ADB tests
 cover all 256 command bytes, completion boundaries, empty replies, listen data,
 clock chunking, cancellation, bus lanes/DDRs, STOP wakeup and both reset paths.
 Four raster and six VIA serial tests remain green.
 The supplied
 524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
-probe loaded PC `0040002A` and SSP `A49F9914`. With ADB clocking, both debug and
-release probes pass the former `$403364` polling boundary and halt on the explicit
-SWIM `enhancedMode` diagnostic at PC `$00435A46` after 10,740,083 instructions
-and 135,677,792 CPU clocks (20,000,000-instruction budget). Overlay is off,
-SR is `$2300`, VIA ACR `$0C`, IER `$07`, IFR `$00`. The emulator does not boot.
+probe loaded PC `0040002A` and SSP `A49F9914`. Both debug and release probes
+pass the previous enhanced-mode unlock boundary at `$435A46` and halt on
+SWIM `motorActivation` at PC `$00435A80` after 10,740,100 instructions
+and 135,677,968 CPU clocks (20,000,000-instruction budget). Overlay is off,
+SR is `$2308`, VIA ACR `$0C`, IER `$07`, IFR `$00`. The emulator does not boot.
 
 ## Next work
 
-Implement the SWIM enhanced-mode initialization reached at `$435A46`.
+Investigate the SWIM motor-enable access reached at `$435A80`, then implement
+appropriate no-drive selection/motor behavior without fabricating disk transfers.
 One-second interrupts on CA2, RTC and actual ADB keyboard/mouse devices
 are still missing.
 SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
