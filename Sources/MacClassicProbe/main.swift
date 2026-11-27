@@ -17,19 +17,41 @@ func report(_ machine: MacintoshClassic) {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-guard (1...2).contains(arguments.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000]")
+var positional: [String] = []
+var display = false
+var snapshot: String?
+var index = 0
+while index < arguments.count {
+    switch arguments[index] {
+    case "--display": display = true
+    case "--snapshot":
+        index += 1
+        guard index < arguments.count else {
+            print("--snapshot requires a PNG path.")
+            exit(2)
+        }
+        snapshot = arguments[index]
+    default: positional.append(arguments[index])
+    }
+    index += 1
+}
+guard (1...2).contains(positional.count) else {
+    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--display] [--snapshot path.png]")
     exit(2)
 }
-guard let limit = Int(arguments.count == 2 ? arguments[1] : "100000"), limit > 0 else {
+guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit > 0 else {
     print("Instruction limit must be a positive integer.")
     exit(2)
 }
 
 do {
-    let rom = Array(try Data(contentsOf: URL(fileURLWithPath: arguments[0])))
+    let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
     var machine = try MacintoshClassic(rom: rom)
     print("Reset PC=\(hex(machine.cpu.programCounter)) SSP=\(hex(machine.cpu.supervisorStackPointer)) ROM=\(rom.count) bytes")
+    if display {
+        ClassicDisplay(machine: machine, limit: limit, snapshot: snapshot).run()
+        exit(0)
+    }
     var recentPCs: [UInt32] = []
     do {
         for _ in 0..<limit {
@@ -45,9 +67,11 @@ do {
         print("Execution halted: \(error)")
         print("Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
         report(machine)
+        if let snapshot { try saveScreen(machine.bus, to: snapshot) }
         exit(1)
     }
+    if let snapshot { try saveScreen(machine.bus, to: snapshot) }
 } catch {
-    print("Unable to load machine: \(error)")
+    print("Unable to load machine or save framebuffer: \(error)")
     exit(2)
 }
