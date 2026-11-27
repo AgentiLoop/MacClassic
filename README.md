@@ -22,18 +22,21 @@ swift run -c release MacClassicProbe 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 
 
 Supply your own ROM and disk image. The command assumes those local paths exist.
 The large positive instruction limit is a practical long-running budget, not an
-unlimited mode. The default limit is 100,000 (`Sources/MacClassicProbe/main.swift:59–65`).
+unlimited mode. The default limit is 100,000 (`Sources/MacClassicProbe/main.swift`).
 
-Options (`Sources/MacClassicProbe/main.swift:24–82`):
+Options (`Sources/MacClassicProbe/main.swift`):
 
-- `--disk path`: attach an image read-only as SCSI ID 0.
+- `--disk path`: attach an image read-only as SCSI ID 0 (unchanged default).
+- `--writable-disk path`: attach an existing working copy read/write as SCSI ID 0.
+  Mutually exclusive with `--disk`; the specified file is modified in place.
+  Copy your original first. The emulator does not make a backup automatically.
 - `--display`: open the AppKit frontend.
 - `--resolution 512x342|800x600|1024x768`: default 512×342, or an experimental
   larger monochrome desktop. Experimental modes require the exact A49F9914 ROM
   hash and patch an in-memory copy only (`Sources/MacClassicCore/ClassicVideoMode.swift:43–89`).
 - `--snapshot path.png`: save a PNG on an execution diagnostic, terminal STOP or
   instruction-limit completion. Headless snapshots work too. Closing the display
-  window alone does not save a snapshot (`Sources/MacClassicProbe/main.swift:84–105`;
+  window alone does not save a snapshot (`Sources/MacClassicProbe/main.swift`;
   `Sources/MacClassicProbe/ClassicDisplay.swift:240–277`).
 
 Click the display to capture input; that first click is not sent to the guest.
@@ -49,7 +52,7 @@ raster frame per host timer tick, without a catch-up loop
 
 Headless exit codes are 0 for normal completion/STOP, 1 for an execution diagnostic,
 and 2 for argument/load/snapshot errors. Display mode returns 0 when its run loop
-returns; this does not certify guest boot success (`Sources/MacClassicProbe/main.swift:59–105`).
+returns; this does not certify guest boot success (`Sources/MacClassicProbe/main.swift`).
 
 ## Implemented scope and limits
 
@@ -66,15 +69,41 @@ returns; this does not certify guest boot success (`Sources/MacClassicProbe/main
   is separate from the stored RTC seconds value. Sound is a PCM approximation,
   not an analog circuit simulation (`Sources/MacClassicCore/MacintoshClassic.swift:4–47,75–125`;
   `Sources/MacClassicCore/MacintoshBus.swift:77–89`).
-- **Storage:** read-only SCSI image attachment and READ(6)/READ(10) disk commands;
-  writes and formatting return write-protection errors. Guest disk changes are
-  not persisted (`Sources/MacClassicProbe/main.swift:74–77`;
-  `Sources/MacClassicCore/SCSIDisk.swift:17–20,69–95`).
+- **Storage:** READ(6)/READ(10) and opt-in WRITE(6)/WRITE(10), with PIO and
+  pseudo-DMA DATA OUT. Read-only targets still reject writes. Writable targets
+  clear MODE SENSE's protection bit; formatting and mode selection remain unsupported
+  (`Sources/MacClassicCore/SCSIDisk.swift:90–125`;
+  `Sources/MacClassicCore/NCR53C80.swift:175–206`).
 - **VIA:** ports, timers, interrupt flags and external serial shifting. Internal
   shift clocks, timer 2 pulse counting, PB7 timer output, handshake output modes
   and input latches remain unmodelled (`Sources/MacClassicCore/VIA6522.swift:1–10`).
 - **Floppy:** idle SWIM register state and motor shutdown delay, without attached
   drives or disk transfers (`Sources/MacClassicCore/SWIM.swift:1–25,68–104`).
+
+### Writable boot disks
+
+Make a separate working copy once; reuse that copy on later launches:
+
+```sh
+cp -n IMG/macos755-classic-v3-scsi.img IMG/macos755-classic-writable.img
+swift run -c release MacClassicProbe 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 --writable-disk IMG/macos755-classic-writable.img --display --resolution 1024x768
+```
+
+Completed SCSI writes are written and synchronized to the working file before
+success is returned, in both headless and display modes. Saving does not depend
+on a window-close or quit handler. A reset discards an incomplete DATA OUT transfer,
+not completed writes. Host write/sync errors propagate as execution diagnostics
+instead of reporting success (`Sources/MacClassicCore/SCSIDisk.swift:130–140,175–181`).
+An exclusive advisory lock rejects a second writable opener of the same file;
+other software can ignore advisory locks. Core value copies share file effects
+and are not independent disk snapshots (`Sources/MacClassicCore/SCSIDisk.swift:32–38,151–163`).
+
+**Shut down inside Mac OS before closing the emulator.** Write-through does not
+flush the guest's filesystem caches or make multi-sector writes crash-atomic.
+Force-quit, an instruction limit, host I/O failure or power loss can leave the
+working image inconsistent; keep the original and backups. The bounded reopen
+check below encountered Mac OS's improper-shutdown warning after an instruction
+limit. No clean guest-shutdown acceptance test was performed.
 
 ### RTC/PRAM
 
@@ -92,19 +121,29 @@ This is a serial PRAM subset, not a complete real-time clock
 
 ## Verification
 
-The release suite passed 99 tests with local-ROM tests enabled during this
-documentation update. To include those tests:
+The release suite passed 104 tests with local-ROM tests enabled during the writable
+disk update. To include those tests:
 
 ```sh
 MACCLASSIC_TEST_ROM="$PWD/ROM/1990-10 - A49F9914 - Mac Classic.rom" swift test -c release
 ```
 
+Writable-disk regressions cover sector counts, bounds, read-only protection,
+short/long payload rejection, reset aborts, PIO readback, DMA word lanes,
+synchronized file contents, reopening, and exclusive locking
+(`Tests/MacClassicCoreTests/WritableDiskTests.swift:5–169`).
+A default-resolution headless run of 160 million instructions using a temporary
+copy of the v3 SCSI image reached Finder menu/desktop text (PNG OCR), with
+591,872 bytes written and no execution diagnostic. The original image's SHA-256
+was unchanged. A second 160-million-instruction run reopened the modified copy
+and showed Mac OS's improper-shutdown warning after the first budget-limited exit.
+This verifies guest writes and reopening, not clean shutdown or broad compatibility.
+
 Existing framebuffer tests cover bit order, row boundaries, bank selection, reset
 and overlay independence (`Tests/MacClassicCoreTests/FramebufferTests.swift:4–39`).
 RTC tests cover parameter addressing, protection, DDR-driven clocks, idle ADB status
 and interrupted transfers (`Tests/MacClassicCoreTests/RTCParameterRAMTests.swift:48–135`).
-These are existing implementation tests, not new features added by this documentation change.
-No new GUI boot, screenshot, accessibility or listening verification was performed.
+No new interactive GUI or listening verification was performed.
 Interactive larger-mode dragging/scrolling, cursor restoration, host input scaling
 and audio listening remain acceptance checks as recorded in `EXPERIMENTAL_VIDEO.md`.
 
@@ -114,7 +153,10 @@ Historical implementation notes name MAME's `src/mame/apple/mac128.cpp`,
 `macscsi.cpp`, `macrtc.cpp`, and `src/devices/machine/6522via.cpp`, `swim1.cpp`,
 `z80scc.cpp`, plus Mini vMac's `ADBEMDEV.c`, `SCRNHACK.h` and `ROMEMDEV.c`.
 These names preserve reference provenance, not a reproducible source comparison:
-the old notes did not record upstream revisions. This update makes no claim of
-fresh external-source retrieval or hardware parity. Obsolete cycle-relative line
-citations and temporary screenshot claims have been removed from this README;
+the old notes did not record upstream revisions. The earlier documentation update
+made no claim of fresh external-source retrieval or hardware parity. Obsolete
+cycle-relative line citations and temporary screenshot claims were removed;
 older milestone text remains available in Git history.
+The writable-disk update checked WRITE(6)/(10) transfer-length conventions against
+T10 proposal 08-044r0, page 11 (WRITE(6), including its WRITE(10) note);
+this is not full SCSI conformance.
