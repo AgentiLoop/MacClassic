@@ -20,6 +20,9 @@ public struct MacintoshBus: M68KBus {
     public var scsi = NCR53C80()
     public static let floppyRange: Range<UInt32> = 0xD00000..<0xE00000
     public var swim = SWIM()
+    public static let sccReadRange: Range<UInt32> = 0x900000..<0xA00000
+    public static let sccWriteRange: Range<UInt32> = 0xB00000..<0xC00000
+    public var scc = SCC8530()
     /// PB6 gates SCSI IRQ active-low; an input DDR bit is not driven low.
     public var scsiInterruptEnabled: Bool {
         via.directionB & 0x40 != 0 && via.outputB & 0x40 == 0
@@ -52,6 +55,9 @@ public struct MacintoshBus: M68KBus {
         case Self.scsiRange:
             let value = try readSCSI(at: address)
             return address & 1 == 0 ? value : 0
+        case Self.sccReadRange:
+            // Only the upper read lane is connected; the other lane has no side effects.
+            return address & 1 == 0 ? readSCC(at: address) : 0
         case Self.floppyRange:
             return try swim.read(UInt8((address >> 9) & 15))
         case Self.viaRange:
@@ -78,6 +84,8 @@ public struct MacintoshBus: M68KBus {
             break // ROM is read-only.
         case Self.scsiRange:
             try writeSCSI(value, at: address)
+        case Self.sccWriteRange:
+            try writeSCC(value, at: address)
         case Self.floppyRange:
             try swim.write(value, to: UInt8((address >> 9) & 15))
         case Self.viaRange:
@@ -93,6 +101,9 @@ public struct MacintoshBus: M68KBus {
     /// The VIA sits on D8–D15 and is accessed once per bus cycle: a word read returns
     /// the register in both bytes (as MAME mac_via_r does), a word write uses the upper byte.
     public mutating func readWord(at address: UInt32) throws -> UInt16 {
+        if Self.sccReadRange.contains(address & 0x00FF_FFFF) {
+            return UInt16(readSCC(at: address)) << 8
+        }
         if Self.scsiRange.contains(address & 0x00FF_FFFF) {
             return UInt16(try readSCSI(at: address & 0x00FF_FFFF)) << 8
         }
@@ -108,6 +119,9 @@ public struct MacintoshBus: M68KBus {
     }
 
     public mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
+        if Self.sccWriteRange.contains(address & 0x00FF_FFFF) {
+            return try writeSCC(UInt8(truncatingIfNeeded: value), at: address)
+        }
         if Self.scsiRange.contains(address & 0x00FF_FFFF) {
             return try writeSCSI(UInt8(value >> 8), at: address & 0x00FF_FFFF)
         }
@@ -132,6 +146,22 @@ public struct MacintoshBus: M68KBus {
         via.reset()
         scsi.reset()
         swim.reset()
+        scc.reset()
+    }
+
+    // MAME dc_ab_r/w: A1 selects A/B, A2 selects data/control.
+    private mutating func readSCC(at address: UInt32) -> UInt8 {
+        let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
+        return address & 4 == 0 ? scc.readControl(channel: channel) : scc.readData(channel: channel)
+    }
+
+    private mutating func writeSCC(_ value: UInt8, at address: UInt32) throws {
+        let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
+        if address & 4 == 0 {
+            try scc.writeControl(value, channel: channel)
+        } else {
+            try scc.writeData(value, channel: channel)
+        }
     }
 
     // MAME macse_scsi_r/w and macscsi wrappers: A4–A6 select the register;
