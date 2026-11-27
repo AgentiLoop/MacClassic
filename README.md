@@ -39,12 +39,13 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   instruction. It is ticked once per 10 CPU clocks, also while the CPU is
   stopped, and its IRQ is presented to the CPU at level 1. Timing follows MAME
   `6522via.cpp`: a timer flags N+2 ticks after its high-byte write.
-  Port inputs are PA `$81`, PB `$08` (MAME's SE/Classic handlers; RTC data reads 0).
+  Port input PA is `$81`; PB3 is driven by ADB status (initially high), while
+  RTC data still reads 0.
   External CB1 serial shifting supports MSB-first input on rising edges, rotating
   output on falling edges, and an SR interrupt every eight bits. SR accesses
   restart the external bit count; IFR acknowledgement does not. The output latch
-  is exposed for future ADB wiring. Disabled mode samples without an SR interrupt.
-  Not modelled: internal shift clocks, ADB modem/clock generation, timer 2 PB6
+  feeds the ADB transceiver. Disabled mode samples without an SR interrupt.
+  Not modelled: internal shift clocks, timer 2 PB6
   pulse counting, PB7 timer output, CA2/CB2 handshake output modes, input latching
   and VIA bus wait states. External shifting follows MAME `6522via.cpp`
   `shift_in`, `shift_out`, `write_cb1` and SR read/write handlers.
@@ -75,7 +76,18 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   CPU RESET preserves raster phase. Timing advances during STOP and interrupt
   entry. Events are delivered at instruction boundaries; video rendering and
   bus-contention timing are not implemented.
-- Forty-nine synthetic tests independent of any copyrighted ROM.
+- High-level empty-bus ADB transceiver (`ADBTransceiver.swift`), with PB5:PB4
+  selecting command/data/idle, CB1/CB2 serial transfers and PB3 status. Commands
+  and listen bytes complete through VIA shifting; an empty reply is `$FF` with
+  PB3 low. No keyboard, mouse, service requests or single-wire bus are modelled.
+  The empty-response convention follows mini vMac `src/ADBEMDEV.c`,
+  `ADB_DoNewState`; wiring follows MAME `mac128.cpp` SE/Classic handlers.
+  Delays are assumptions: 4,096 CPU clocks of turnaround plus 128 per bit,
+  with both CB1 edges delivered together per bit at instruction boundaries.
+  Undriven state pins are assumed pulled high. State changes replace an unfinished
+  transfer; idle and either reset cancel it. This is not PIC firmware emulation
+  or hardware-accurate timing. Transfers advance during STOP and interrupt entry.
+- Fifty-six synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
@@ -92,24 +104,23 @@ tests verify the implemented subset, not full hardware parity.
 
 ## Verified on 2026-11-27
 
-`swift test` passed all forty-nine tests (debug and release). Four raster tests
-cover exact edges over three frames, STOP wakeup, external reset and CPU RESET.
-Six serial tests cover edges, bit order, restart/acknowledgement and reset.
+`swift test` passed all fifty-six tests (debug and release). Seven ADB tests
+cover all 256 command bytes, completion boundaries, empty replies, listen data,
+clock chunking, cancellation, bus lanes/DDRs, STOP wakeup and both reset paths.
+Four raster and six VIA serial tests remain green.
 The supplied
 524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
-probe loaded PC `0040002A` and SSP `A49F9914`. With idle SCC decoding it passes
-the previous unmapped read at `$9FFFF7`. Debug and release probes both exhaust
-a 20,000,000-instruction budget at PC `00403364` after 257,340,756 CPU clocks,
-with overlay off, SR `$2000`, VIA ACR `$1C`, IER `$07` and IFR `$00`.
-No host diagnostic occurs in those runs. Budget exhaustion is not a successful
-boot; the guest is in a polling loop whose missing event still needs diagnosis.
+probe loaded PC `0040002A` and SSP `A49F9914`. With ADB clocking, both debug and
+release probes pass the former `$403364` polling boundary and halt on the explicit
+SWIM `enhancedMode` diagnostic at PC `$00435A46` after 10,740,083 instructions
+and 135,677,792 CPU clocks (20,000,000-instruction budget). Overlay is off,
+SR is `$2300`, VIA ACR `$0C`, IER `$07`, IFR `$00`. The emulator does not boot.
 
 ## Next work
 
-Implement the ADB modem and its CB1/CB2 clock/data wiring, then recheck the
-polling loop at `$403364`. External shifting and VBL timing do not move the
-20-million-instruction endpoint beyond this loop. No modem currently drives
-CB1. One-second interrupts on CA2, RTC and ADB devices are still missing.
+Implement the SWIM enhanced-mode initialization reached at `$435A46`.
+One-second interrupts on CA2, RTC and actual ADB keyboard/mouse devices
+are still missing.
 SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
 `IMG/macos755.img` is present but is not loaded, modified or committed by this
 stage. Booting it requires storage support and the remaining machine devices.
