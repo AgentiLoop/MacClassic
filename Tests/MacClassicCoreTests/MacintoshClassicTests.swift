@@ -29,8 +29,9 @@ private func rom(program: [UInt16] = [0x7007, 0x4E72, 0x2700]) -> [UInt8] {
     #expect(machine.cpu.isStopped)
     #expect(machine.executedInstructions == 2)
     #expect(machine.elapsedClocks == 8)
-    #expect(try machine.step() == 0)
+    #expect(try machine.step() == MacintoshClassic.stoppedStepClocks) // time passes while stopped
     #expect(machine.executedInstructions == 2)
+    #expect(machine.elapsedClocks == 8 + 10)
     try machine.reset()
     #expect(!machine.cpu.isStopped)
     #expect(machine.cpu.programCounter == 0x400100)
@@ -71,14 +72,14 @@ private func rom(program: [UInt16] = [0x7007, 0x4E72, 0x2700]) -> [UInt8] {
 
 @Test func unimplementedHardwareReportsTheActualAccess() throws {
     var bus = try MacintoshBus(rom: rom())
-    #expect(throws: MacintoshBusError.unmappedRead(0xEFFFFF)) {
-        try bus.readByte(at: 0xFFEFFFFF)
+    #expect(throws: MacintoshBusError.unmappedRead(0xE7FFFF)) {
+        try bus.readByte(at: 0xFFE7FFFF)
     }
     #expect(throws: MacintoshBusError.unmappedRead(0xFFFFF0)) {
         try bus.readByte(at: 0xFFFFF0)
     }
-    #expect(throws: MacintoshBusError.unmappedWrite(0xE80000, 0x42)) {
-        try bus.writeByte(0x42, at: 0xE80000)
+    #expect(throws: MacintoshBusError.unmappedWrite(0xE00000, 0x42)) {
+        try bus.writeByte(0x42, at: 0xE00000)
     }
     #expect(throws: MacintoshBusError.unmappedWrite(0xFFFFF0, 0x42)) {
         try bus.writeByte(0x42, at: 0xFFFFF0)
