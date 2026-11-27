@@ -1,0 +1,82 @@
+import Testing
+import MacClassicCore
+
+private struct PRAMHost {
+    var bus = try! MacintoshBus(rom: [UInt8](repeating: 0, count: MacintoshBus.romSize))
+    let port: UInt32 = 0xEFE1FE
+    let direction: UInt32 = 0xEFE5FE
+
+    mutating func begin() throws {
+        try bus.writeByte(7, at: port)
+        try bus.writeByte(7, at: direction)
+        try bus.writeByte(3, at: port)
+    }
+
+    mutating func send(_ byte: UInt8) throws {
+        for bit in (0..<8).reversed() {
+            let data = (byte >> bit) & 1
+            try bus.writeByte(2 | data, at: port)
+            try bus.writeByte(data, at: port)
+        }
+    }
+
+    mutating func write(_ command: [UInt8]) throws {
+        try begin()
+        for byte in command { try send(byte) }
+        try bus.writeByte(7, at: port)
+    }
+
+    mutating func read(_ command: [UInt8]) throws -> UInt8 {
+        try begin()
+        for byte in command { try send(byte) }
+        try bus.writeByte(6, at: direction)
+        var result: UInt8 = 0
+        for _ in 0..<8 {
+            try bus.writeByte(2, at: port)
+            try bus.writeByte(0, at: port)
+            result = (result << 1) | (try bus.readByte(at: port) & 1)
+        }
+        try bus.writeByte(7, at: port)
+        return result
+    }
+
+    func extended(_ address: Int, read: Bool) -> [UInt8] {
+        [UInt8(0x38 | (read ? 0x80 : 0) | (address >> 5)), UInt8((address & 31) << 2)]
+    }
+}
+
+@Test func alertSelectionPRAMRoundTripAndReset() throws {
+    var host = PRAMHost()
+    for sound: UInt8 in [5, 7, 8, 9] {
+        try host.write(host.extended(0x7C, read: false) + [0])
+        try host.write(host.extended(0x7D, read: false) + [sound])
+        #expect(try host.read(host.extended(0x7C, read: true)) == 0)
+        #expect(try host.read(host.extended(0x7D, read: true)) == sound)
+    }
+    host.bus.resetDevices()
+    #expect(try host.read(host.extended(0x7D, read: true)) == 9)
+}
+
+@Test func pramAddressingProtectionAndAbort() throws {
+    var host = PRAMHost()
+    for address in 0..<256 {
+        try host.write(host.extended(address, read: false) + [UInt8(address) ^ 0xA5])
+    }
+    for address in 0..<256 {
+        #expect(try host.read(host.extended(address, read: true)) == UInt8(address) ^ 0xA5)
+    }
+    // Legacy and extended commands address the same parameter bytes.
+    try host.write([0x41, 0xB6])
+    #expect(try host.read([0xC1]) == 0xB6)
+    #expect(try host.read(host.extended(0, read: true)) == 0xB6)
+    try host.write([0x21, 0x73])
+    #expect(try host.read(host.extended(16, read: true)) == 0x73)
+    try host.write([0x35, 0x80])
+    try host.write([0x41, 0x12])
+    #expect(try host.read([0xC1]) == 0xB6)
+    try host.write([0x35, 0])
+    try host.begin()
+    try host.send(0x41) // Abort before data arrives.
+    try host.write([0x41, 0x34])
+    #expect(try host.read([0xC1]) == 0x34)
+}
