@@ -24,10 +24,7 @@ private final class ScreenView: NSView {
     var onMouse: ((Int, Int, Bool) -> Void)?
     var onRelease: (() -> Void)?
     private var tracking: NSTrackingArea?
-    private var hostCursorHidden = false
-    private var inputReleased = false {
-        didSet { window?.invalidateCursorRects(for: self) }
-    }
+    private var inputReleased = true
     private var mouseDown = false
     private var remainder = NSPoint.zero
     private var modifiers: NSEvent.ModifierFlags = []
@@ -38,45 +35,20 @@ private final class ScreenView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate,
-                                  .activeInKeyWindow, .inVisibleRect, .enabledDuringMouseDrag],
-                                  owner: self, userInfo: nil)
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow,
+                                  .inVisibleRect, .enabledDuringMouseDrag], owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
-        updateHostCursor()
     }
 
-    private static let invisibleCursor = NSCursor(
-        image: NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in true },
-        hotSpot: .zero)
-
-    override func resetCursorRects() {
-        let cursor = !inputReleased && window?.isKeyWindow == true
-            ? Self.invisibleCursor : NSCursor.arrow
-        addCursorRect(visibleRect, cursor: cursor)
+    private func captureMouse() {
+        guard inputReleased, window?.isKeyWindow == true else { return }
+        guard CGAssociateMouseAndMouseCursorPosition(0) == .success else { return }
+        inputReleased = false
+        remainder = .zero
+        NSCursor.hide()
     }
 
-    override func cursorUpdate(with event: NSEvent) { updateHostCursor() }
-
-    private func setHostCursorHidden(_ hidden: Bool) {
-        if hostCursorHidden != hidden {
-            hostCursorHidden = hidden
-            window?.invalidateCursorRects(for: self)
-        }
-        (hidden ? Self.invisibleCursor : NSCursor.arrow).set()
-    }
-
-    func updateHostCursor() {
-        guard !inputReleased, let window, window.isKeyWindow else {
-            setHostCursorHidden(false)
-            return
-        }
-        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        setHostCursorHidden(visibleRect.contains(point))
-    }
-
-    override func mouseEntered(with event: NSEvent) { updateHostCursor() }
-    override func mouseExited(with event: NSEvent) { setHostCursorHidden(false) }
 
     private func guestKey(_ code: UInt16) -> UInt8? {
         // Handler-1 ADB keyboards use the original compact keyboard arrow codes.
@@ -127,7 +99,6 @@ private final class ScreenView: NSView {
     }
 
     private func moveMouse(_ event: NSEvent) {
-        updateHostCursor()
         guard !inputReleased, bounds.width > 0, bounds.height > 0 else { return }
         remainder.x += event.deltaX * 512 / bounds.width
         remainder.y += event.deltaY * 342 / bounds.height
@@ -139,13 +110,13 @@ private final class ScreenView: NSView {
 
     override func mouseMoved(with event: NSEvent) { moveMouse(event) }
     override func mouseDragged(with event: NSEvent) { moveMouse(event) }
+    override func rightMouseDragged(with event: NSEvent) { moveMouse(event) }
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         if inputReleased {
-            inputReleased = false
+            captureMouse()
             flagsChanged(with: event)
-            updateHostCursor()
-            return // The resume click is not a guest click.
+            return // The capture click is not a guest click.
         }
         mouseDown = true
         onMouse?(0, 0, true)
@@ -157,8 +128,10 @@ private final class ScreenView: NSView {
     }
 
     func releaseInput() {
+        guard !inputReleased else { return }
         inputReleased = true
-        setHostCursorHidden(false)
+        CGAssociateMouseAndMouseCursorPosition(1)
+        NSCursor.unhide()
         modifiers = []
         mouseDown = false
         remainder = .zero
@@ -180,7 +153,7 @@ private final class ScreenView: NSView {
 }
 
 @MainActor
-final class ClassicDisplay: NSObject, NSWindowDelegate {
+final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var machine: MacintoshClassic
     private let limit: UInt64
     private let snapshot: String?
@@ -199,6 +172,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate {
 
     func run() {
         let app = NSApplication.shared
+        app.delegate = self
         app.setActivationPolicy(.regular)
         let menu = NSMenu()
         let appItem = NSMenuItem()
@@ -227,6 +201,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate {
                       target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         RunLoop.main.add(timer!, forMode: .common)
         app.run()
+        screen.releaseInput()
         timer?.invalidate()
     }
 
@@ -264,8 +239,12 @@ final class ClassicDisplay: NSObject, NSWindowDelegate {
         fflush(stdout)
     }
 
-    func windowDidBecomeKey(_ notification: Notification) {
-        screen.updateHostCursor()
+    func applicationWillTerminate(_ notification: Notification) {
+        screen.releaseInput()
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        screen.releaseInput()
     }
 
     func windowDidResignKey(_ notification: Notification) {
