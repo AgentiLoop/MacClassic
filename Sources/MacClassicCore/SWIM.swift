@@ -3,7 +3,6 @@
 /// (read/write, ism_read/write, iwm_control). No disk timing or transfers.
 public struct SWIM: Equatable, Sendable {
     public enum UnsupportedOperation: Error, Equatable {
-        case motorActivation
         case activeTransfer
         case fifoWrite
     }
@@ -14,6 +13,16 @@ public struct SWIM: Equatable, Sendable {
     public private(set) var enhancedMode: UInt8 = 0
     public private(set) var setup: UInt8 = 0
     public var isEnhanced: Bool { enhancedMode & 0x40 != 0 }
+    public private(set) var motorActive = false
+    // MAME: 8,388,608 SWIM half-clocks; Classic SWIM runs at twice CPU clock.
+    public static let motorOffDelayClocks = 2_097_152
+    private var motorOffClocks = 0
+
+    public mutating func advance(_ clocks: Int) {
+        guard motorOffClocks > 0 else { return }
+        motorOffClocks = max(0, motorOffClocks - clocks)
+        if motorOffClocks == 0 { motorActive = false }
+    }
     private var parameters = [UInt8](repeating: 0, count: 16)
     private var parameterIndex = 0
     private var error: UInt8 = 0
@@ -50,7 +59,8 @@ public struct SWIM: Equatable, Sendable {
         // Reads operate the switches too, with zero on the mode-write path.
         try access(register & 15, value: 0)
         switch control & 0xC0 {
-        case 0x40: return 0x80 | (mode & 0x1F) // no drive: sense line high
+        case 0: return motorActive ? 0 : 0xFF // No drive flux: data never becomes ready.
+        case 0x40: return 0x80 | (motorActive ? 0x20 : 0) | (mode & 0x1F)
         case 0x80: return 0xBF // idle write handshake reset value
         default: return 0xFF // inactive data port, or both Q6/Q7 high
         }
@@ -87,8 +97,18 @@ public struct SWIM: Equatable, Sendable {
         let setting = register & 1 != 0
         let nextControl = register < 8 ? control
             : (setting ? control | mask : control & ~mask)
-        guard nextControl & 0x10 == 0 else {
-            throw UnsupportedOperation.motorActivation
+        let nextActive = nextControl & 0x10 != 0
+            || (motorActive && (control & 0x10 == 0 || mode & 4 == 0))
+        // Read polling with no drive is supported; the write engine is not.
+        guard !nextActive || nextControl & 0x80 == 0 else {
+            throw UnsupportedOperation.activeTransfer
+        }
+        if nextControl & 0x10 != 0 {
+            motorActive = true
+            motorOffClocks = 0
+        } else if control & 0x10 != 0 && motorActive {
+            motorActive = nextActive
+            motorOffClocks = nextActive ? Self.motorOffDelayClocks : 0
         }
 
         // Four consecutive Q7-high accesses with bit 6 = 1,0,1,1 unlock ISM.
