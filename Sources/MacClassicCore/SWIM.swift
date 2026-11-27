@@ -74,7 +74,7 @@ public struct SWIM: Equatable, Sendable {
             parameterIndex = 0
         case 7:
             let next = enhancedMode | value
-            guard next & 0x80 == 0 else { throw UnsupportedOperation.motorActivation }
+            // Bit 7 gates drive selection; with no drives attached it only latches.
             guard next & 0x08 == 0 else { throw UnsupportedOperation.activeTransfer }
             enhancedMode = next
         default: break
