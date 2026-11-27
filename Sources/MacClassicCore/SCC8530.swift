@@ -1,6 +1,6 @@
-/// Idle Z8530 register model with disconnected serial ports.
+/// Z8530 registers with disconnected receivers and timed BRG-clocked SDLC output.
 /// Register selection, read aliases and reset masks follow MAME z80scc.cpp.
-/// No serial clocks or incoming edges are generated; active operations fail explicitly.
+/// No incoming edges or serial interrupts are generated; unsupported transfers fail.
 public struct SCC8530: Equatable, Sendable {
     public enum Channel: Int, Sendable { case b, a }
     public enum UnsupportedOperation: Error, Equatable {
@@ -10,6 +10,10 @@ public struct SCC8530: Equatable, Sendable {
 
     // Unspecified power-on register bits are deterministically zero.
     private var registers = [[UInt8]](repeating: [UInt8](repeating: 0, count: 16), count: 2)
+    private var transmitClocks = [0, 0]
+    private var transmitBuffered = [false, false]
+    private var transmitUnderrun = [true, true]
+    private var crcClocks = [0, 0]
     public private(set) var selectedRegister: UInt8 = 0
     public private(set) var vector: UInt8 = 0
     public private(set) var masterControl: UInt8 = 0xC0
@@ -38,6 +42,10 @@ public struct SCC8530: Equatable, Sendable {
 
     private mutating func resetChannel(_ channel: Channel) {
         let index = channel.rawValue
+        transmitClocks[index] = 0
+        transmitBuffered[index] = false
+        transmitUnderrun[index] = true
+        crcClocks[index] = 0
         registers[index][0] = 0
         registers[index][1] &= 0x24
         registers[index][3] &= 1
@@ -54,7 +62,12 @@ public struct SCC8530: Equatable, Sendable {
         let register = selectedRegister
         selectedRegister = 0
         switch register {
-        case 0, 4: return 0x44 // TX buffer empty, TX underrun/EOM; CTS/DCD unasserted
+        case 0, 4:
+            // A disconnected synchronous receiver cannot find a sync character/flag.
+            let synchronous = registers[channel.rawValue][4] & 0x0C == 0
+            let index = channel.rawValue
+            let empty: UInt8 = !transmitBuffered[index] && crcClocks[index] == 0 ? 4 : 0
+            return empty | (transmitUnderrun[index] ? 0x40 : 0) | (synchronous ? 0x10 : 0)
         case 1, 5: return 7 // all sent, reset residue code, no receive errors
         case 2, 6:
             if channel == .a { return vector }
@@ -74,8 +87,52 @@ public struct SCC8530: Equatable, Sendable {
         0
     }
 
+    /// Advances disconnected, BRG-clocked SDLC transmission in CPU clocks.
+    /// The Classic's SCC clock is CPU * 15/32; counters use 1/15 CPU-clock units.
+    /// Wire output, bit stuffing, external clocks and serial IRQs are not modelled.
+    public mutating func advance(_ clocks: Int) {
+        for index in 0..<2 {
+            guard registers[index][14] & 1 != 0,
+                  registers[index][11] & 0x18 == 0x10 else { continue }
+            var remaining = clocks * 15
+            while remaining > 0 {
+                if crcClocks[index] > 0 {
+                    let span = min(remaining, crcClocks[index])
+                    crcClocks[index] -= span
+                    remaining -= span
+                } else if transmitClocks[index] > 0 {
+                    let span = min(remaining, transmitClocks[index])
+                    transmitClocks[index] -= span
+                    remaining -= span
+                    if transmitClocks[index] == 0 && !transmitBuffered[index]
+                        && !transmitUnderrun[index] && registers[index][5] & 1 != 0 {
+                        transmitUnderrun[index] = true
+                        crcClocks[index] = bitClocks(index) * 16
+                    }
+                } else if transmitBuffered[index] && registers[index][5] & 8 != 0 {
+                    transmitBuffered[index] = false
+                    transmitClocks[index] = bitClocks(index) * 8
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
+    private func bitClocks(_ index: Int) -> Int {
+        let constant = Int(registers[index][12]) | Int(registers[index][13]) << 8
+        return 64 * (constant + 2)
+    }
+
     public mutating func writeData(_ value: UInt8, channel: Channel) throws {
-        throw UnsupportedOperation.transfer
+        let index = channel.rawValue
+        // Only the disconnected 8-bit SDLC/BRG path is implemented so far.
+        guard registers[index][4] == 0x20, registers[index][5] & 0x78 == 0x68,
+              registers[index][11] & 0x18 == 0x10, registers[index][14] & 1 != 0,
+              !transmitBuffered[index], crcClocks[index] == 0 else {
+            throw UnsupportedOperation.transfer
+        }
+        transmitBuffered[index] = true
     }
 
     public mutating func writeControl(_ value: UInt8, channel: Channel) throws {
@@ -84,18 +141,16 @@ public struct SCC8530: Equatable, Sendable {
         switch register {
         case 0:
             if value & 0x38 == 0x18 { throw UnsupportedOperation.command(value) } // send abort
-            if value & 0xC0 != 0 { throw UnsupportedOperation.command(value) } // active CRC commands
-        case 3:
-            if value & 1 != 0 { throw UnsupportedOperation.receive }
         case 5:
-            if value & 0x18 != 0 { throw UnsupportedOperation.transmit }
-        case 8: throw UnsupportedOperation.transfer
+            if value & 0x10 != 0 { throw UnsupportedOperation.transmit } // send break
+        case 8:
+            try writeData(value, channel: channel)
+            selectedRegister = 0
+            return
         case 14:
-            if value & 1 != 0 { throw UnsupportedOperation.baudGenerator }
             if value & 0x18 != 0 { throw UnsupportedOperation.loopback }
-            if value & 0xE0 != 0 && value & 0xE0 != 0x60 {
-                throw UnsupportedOperation.clockRecovery
-            }
+            // DPLL search receives no edges on disconnected lines.
+            // BRG zero-count interrupts are not modelled.
         default: break
         }
         selectedRegister = 0
@@ -104,7 +159,11 @@ public struct SCC8530: Equatable, Sendable {
             registers[channel.rawValue][0] = value
             selectedRegister = value & 7
             if value & 0x38 == 8 { selectedRegister |= 8 }
-            // Reset status/TX pending/error/IUS commands are idle with no events.
+            if value & 0xC0 == 0xC0 {
+                transmitUnderrun[channel.rawValue] = false
+            }
+            // CRC generator resets need no wire state on disconnected ports.
+            // Reset status/TX pending/error/IUS commands have no pending IRQs.
         case 2: vector = value
         case 9:
             masterControl = value
