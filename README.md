@@ -55,7 +55,14 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   with one device access per word. No floppy drives are attached: the sense
   input is assumed high. Motor activation and the enhanced-mode unlock report
   explicit errors; active transfers, drive mechanics and enhanced mode are absent.
-- Thirty-one synthetic tests independent of any copyrighted ROM.
+- Idle SCC8530 serial-controller registers: reads at `$900000–$9FFFFF` on the
+  upper lane, writes at `$B00000–$BFFFFF` on the lower word lane. A1 selects
+  channel B/A and A2 selects control/data. Includes the shared register pointer,
+  read aliases, vector/status registers, channel/hardware reset masks and explicit
+  errors for active receive/transmit, transfers, baud generation and loopback.
+  Ports are disconnected; CTS/DCD are assumed unasserted. No serial clocks,
+  incoming events or SCC interrupts are generated. Empty data reads return zero.
+- Thirty-nine synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
@@ -65,22 +72,25 @@ validation. SCSI decoding and IRQ priority were checked against `macse_scsi_r/w`
 `field_interrupts` and `mac_via_out_b_se`; pseudo-DMA aliases against
 `src/mame/apple/macscsi.cpp`. SWIM idle behavior was checked against
 `src/devices/machine/swim1.cpp` (`device_reset`, `read`, `iwm_control`,
-`iwm_mode_w`); bus lanes against `mac_iwm_r/w`. The current tests verify the
-implemented subset, not full hardware parity.
+`iwm_mode_w`); bus lanes against `mac_iwm_r/w`. SCC register selection, aliases
+and reset masks follow `src/devices/machine/z80scc.cpp`; SCC ranges and lanes
+follow `macse_map`, with channel/data selection from `dc_ab_r/w`. The current
+tests verify the implemented subset, not full hardware parity.
 
 ## Verified on 2026-11-27
 
-`swift test` passed all thirty-one tests (debug and release). The supplied
+`swift test` passed all thirty-nine tests (debug and release). The supplied
 524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
-probe loaded PC `0040002A` and SSP `A49F9914`. With idle SWIM decoding it passes
-its previous read at `$DFFDFF`, runs 529,506 instructions (4,528,344 CPU clocks),
-and halts at PC `004005A4` on an unmapped read of `$9FFFF7` in the SCC range.
-The overlay is off at that point. Debug and release probes reach the same
-boundary. This is a missing-hardware diagnostic, not a successful boot.
+probe loaded PC `0040002A` and SSP `A49F9914`. With idle SCC decoding it passes
+the previous unmapped read at `$9FFFF7`. Debug and release probes both exhaust
+a 20,000,000-instruction budget at PC `00403364` after 257,031,744 CPU clocks,
+with overlay off, SR `$2000`, VIA ACR `$1C`, IER `$07` and IFR `$00`.
+No host diagnostic occurs in those runs. Budget exhaustion is not a successful
+boot; the guest is in a polling loop whose missing event still needs diagnosis.
 
 ## Next work
 
-Investigate SCC initialization at `$9FFFF7`, then implement the missing
+Investigate the polling loop at `$403364`, then implement the missing
 VBL and one-second interrupts on CA1/CA2, RTC and ADB.
 SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
 `IMG/macos755.img` is present but is not loaded, modified or committed by this
