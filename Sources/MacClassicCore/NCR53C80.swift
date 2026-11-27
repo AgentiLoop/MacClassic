@@ -1,4 +1,6 @@
-/// NCR 53C80 initiator with one read-only SCSI target at ID 0.
+import Foundation
+
+/// NCR 53C80 initiator with one SCSI target at ID 0.
 /// Handshakes are synchronous; arbitration assumes no competing initiator.
 public struct NCR53C80: Equatable, Sendable {
     public enum Register: Int, Sendable {
@@ -32,8 +34,14 @@ public struct NCR53C80: Equatable, Sendable {
 
     public init() {}
 
-    public mutating func attachDisk(_ image: [UInt8]) throws {
-        disk = try SCSIDisk(image: image)
+    private var dataOutCount = 0
+    public mutating func attachDisk(_ image: [UInt8], writable: Bool = false) throws {
+        disk = try SCSIDisk(image: image, writable: writable)
+        reset()
+    }
+
+    public mutating func attachWritableDisk(at url: URL) throws {
+        disk = try SCSIDisk(writableImageAt: url)
         reset()
     }
 
@@ -120,7 +128,7 @@ public struct NCR53C80: Equatable, Sendable {
             }
             if acknowledged && value & 0x10 == 0 && old & 0x10 != 0 {
                 acknowledged = false
-                transfer(outputData)
+                try transfer(outputData)
             }
             if wasBusy && !busy && mode & 4 != 0 {
                 busyError = true
@@ -148,14 +156,14 @@ public struct NCR53C80: Equatable, Sendable {
         guard dmaReady, dmaDirection == 2 else { throw UnsupportedOperation.dmaTransfer }
         inputData = busData
         let byte = inputData
-        transfer(0)
+        try transfer(0)
         return byte
     }
 
     public mutating func writeDMA(_ byte: UInt8) throws {
         guard dmaReady, dmaDirection == 1 else { throw UnsupportedOperation.dmaTransfer }
         outputData = byte
-        transfer(byte)
+        try transfer(byte)
     }
 
     private mutating func setPhase(_ next: UInt8) {
@@ -164,7 +172,7 @@ public struct NCR53C80: Equatable, Sendable {
         if mode & 2 != 0 && !phaseMatches { interruptRequested = true }
     }
 
-    private mutating func transfer(_ byte: UInt8) {
+    private mutating func transfer(_ byte: UInt8) throws {
         switch phase {
         case 6: // IDENTIFY; disconnects are not used by this target.
             if byte & 0x80 != 0 && byte & 7 == 0 { setPhase(2) }
@@ -179,7 +187,16 @@ public struct NCR53C80: Equatable, Sendable {
                 response = result.data
                 status = result.status
                 position = 0
-                setPhase(response.isEmpty ? 3 : 1)
+                dataOutCount = result.dataOutCount
+                setPhase(dataOutCount > 0 ? 0 : response.isEmpty ? 3 : 1)
+            } else { request = true }
+        case 0:
+            response.append(byte)
+            if response.count == dataOutCount {
+                request = false
+                status = try disk!.completeWrite(response).status
+                response = []
+                setPhase(3)
             } else { request = true }
         case 1:
             position += 1
