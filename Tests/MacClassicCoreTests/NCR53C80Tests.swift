@@ -44,15 +44,101 @@ import MacClassicCore
 
 @Test func scsiUnsupportedOperationsAreExplicitAndDoNotChangeMode() throws {
     var scsi = NCR53C80()
-    #expect(throws: NCR53C80.UnsupportedOperation.arbitration) { try scsi.write(1, to: .mode) }
+    try scsi.write(0x80, to: .data)
+    try scsi.write(1, to: .mode)
+    #expect(scsi.read(.initiatorCommand) & 0x40 != 0)
+    #expect(scsi.read(.busStatus) & 0x40 != 0)
+    #expect(scsi.read(.data) == 0x80)
+    try scsi.write(0, to: .mode)
     #expect(throws: NCR53C80.UnsupportedOperation.targetMode) { try scsi.write(0x40, to: .mode) }
     #expect(throws: NCR53C80.UnsupportedOperation.blockDMA) { try scsi.write(0x80, to: .mode) }
     #expect(throws: NCR53C80.UnsupportedOperation.testMode) { try scsi.write(0x40, to: .initiatorCommand) }
     #expect(scsi.mode == 0 && scsi.initiatorCommand == 0)
     try scsi.write(0, to: .busAndStatus) // disabled DMA start is harmless
     try scsi.write(2, to: .mode)
-    #expect(throws: NCR53C80.UnsupportedOperation.dmaTransfer) { try scsi.write(0, to: .busAndStatus) }
-    #expect(throws: NCR53C80.UnsupportedOperation.dmaTransfer) { try scsi.write(0, to: .resetParityInterrupt) }
+    try scsi.write(0, to: .busAndStatus)
+    #expect(throws: NCR53C80.UnsupportedOperation.dmaTransfer) { try scsi.writeDMA(0) }
+    try scsi.write(0, to: .resetParityInterrupt)
+    #expect(throws: NCR53C80.UnsupportedOperation.dmaTransfer) { try scsi.readDMA() }
+}
+
+private func selectDisk(_ scsi: inout NCR53C80) throws {
+    try scsi.write(0x80, to: .data)
+    try scsi.write(1, to: .mode)
+    try scsi.write(0x0D, to: .initiatorCommand)
+    try scsi.write(0, to: .mode)
+    try scsi.write(0x81, to: .data)
+    try scsi.write(5, to: .initiatorCommand)
+    #expect(scsi.read(.busStatus) & 0x40 != 0)
+    try scsi.write(1, to: .initiatorCommand)
+    #expect(scsi.read(.busStatus) == 0x68)
+    try scsi.write(2, to: .targetCommand)
+}
+
+@Test func scsiPIOReadAndCompletion() throws {
+    var scsi = NCR53C80()
+    let image = (0..<512).map { UInt8(truncatingIfNeeded: $0) }
+    try scsi.attachDisk(image)
+    try selectDisk(&scsi)
+    for byte: UInt8 in [8, 0, 0, 0, 1, 0] {
+        try scsi.write(byte, to: .data)
+        try scsi.write(0x11, to: .initiatorCommand)
+        #expect(scsi.read(.busStatus) & 0x20 == 0)
+        try scsi.write(1, to: .initiatorCommand)
+    }
+    try scsi.write(0, to: .initiatorCommand)
+    try scsi.write(1, to: .targetCommand)
+    for byte in image {
+        #expect(scsi.read(.data) == byte)
+        #expect(scsi.read(.data) == byte) // observation does not acknowledge
+        try scsi.write(0x10, to: .initiatorCommand)
+        #expect(scsi.read(.inputData) == byte)
+        try scsi.write(0, to: .initiatorCommand)
+    }
+    #expect(scsi.read(.busStatus) == 0x6C)
+    for phase: UInt8 in [3, 7] {
+        try scsi.write(phase, to: .targetCommand)
+        #expect(scsi.read(.data) == 0)
+        try scsi.write(0x10, to: .initiatorCommand)
+        try scsi.write(0, to: .initiatorCommand)
+    }
+    #expect(scsi.read(.busStatus) == 0)
+    #expect(scsi.disk?.bytesRead == 512)
+    scsi.reset()
+    #expect(scsi.disk?.blockCount == 1)
+    try selectDisk(&scsi)
+}
+
+@Test func scsiPseudoDMATransfersAndLaneIsolation() throws {
+    var bus = try MacintoshBus(rom: scsiROM())
+    let image = (0..<512).map { UInt8(truncatingIfNeeded: $0) }
+    try bus.scsi.attachDisk(image)
+    try selectDisk(&bus.scsi)
+    try bus.scsi.write(2, to: .mode)
+    try bus.scsi.write(0, to: .busAndStatus)
+    for byte: UInt8 in [8, 0, 0, 0, 1, 0] {
+        #expect(bus.scsi.read(.busAndStatus) & 0x40 != 0)
+        try bus.writeByte(byte, at: 0x580200)
+    }
+    #expect(bus.scsi.interruptRequested)
+    #expect(bus.scsi.read(.busAndStatus) & 0x48 == 0)
+    _ = bus.scsi.read(.resetParityInterrupt)
+    try bus.scsi.write(0, to: .initiatorCommand)
+    try bus.scsi.write(1, to: .targetCommand)
+    try bus.scsi.write(0, to: .resetParityInterrupt)
+    for byte in image {
+        #expect(try bus.readByte(at: 0x580261) == 0)
+        #expect(try bus.readWord(at: 0x580260) == UInt16(byte) << 8)
+    }
+    #expect(bus.scsi.read(.busStatus) == 0x6C)
+    #expect(throws: NCR53C80.UnsupportedOperation.dmaTransfer) { try bus.scsi.readDMA() }
+    try bus.scsi.write(3, to: .targetCommand)
+    #expect(try bus.scsi.readDMA() == 0)
+    try bus.scsi.write(7, to: .targetCommand)
+    #expect(try bus.scsi.readDMA() == 0)
+    #expect(bus.scsi.read(.busStatus) == 0)
+    bus.resetDevices()
+    #expect(bus.scsi.disk?.blockCount == 1)
 }
 
 private func scsiROM() -> [UInt8] {
@@ -91,10 +177,10 @@ private func scsiROM() -> [UInt8] {
 
 @Test func scsiPseudoDMAAliasesFailWithoutInventingData() throws {
     var bus = try MacintoshBus(rom: scsiROM())
-    #expect(throws: MacintoshBusError.unsupportedSCSIPseudoDMA(0x580260)) {
+    #expect(throws: NCR53C80.UnsupportedOperation.dmaTransfer) {
         try bus.readByte(at: 0x580260)
     }
-    #expect(throws: MacintoshBusError.unsupportedSCSIPseudoDMA(0x580200)) {
+    #expect(throws: NCR53C80.UnsupportedOperation.dmaTransfer) {
         try bus.writeWord(0x1234, at: 0x580200)
     }
     #expect(try bus.readByte(at: 0x580060) == 0)
