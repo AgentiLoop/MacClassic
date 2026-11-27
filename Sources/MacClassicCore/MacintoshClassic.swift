@@ -21,6 +21,30 @@ public struct MacintoshClassic {
     private var rtcClocks = 0
     private var rtcClockHigh = true
     public var isVerticalBlank: Bool { frameClocks < Self.verticalBlankClocks }
+    public static let audioSampleRate = 7_833_600.0 / Double(clocksPerScanline)
+    private var audio = [Float](repeating: 0, count: 8192)
+    private var audioWrite = 0
+    private var audioCount = 0
+    private var previousSound: Float = 0
+    private var filteredSound: Float = 0
+
+    /// Drain chronological mono PCM; unconsumed headless audio is bounded to 8192 samples.
+    public mutating func drainAudio() -> [Float] {
+        let start = (audioWrite - audioCount + audio.count) % audio.count
+        let samples = (0..<audioCount).map { audio[(start + $0) % audio.count] }
+        audioCount = 0
+        return samples
+    }
+
+    private mutating func sampleAudio(scanline: Int) {
+        let level = bus.soundLevel(scanline: scanline)
+        // DC blocking (~20 Hz), preserving PB7-generated square waves as well as PCM.
+        filteredSound = level - previousSound + 0.9944 * filteredSound
+        previousSound = level
+        audio[audioWrite] = filteredSound
+        audioWrite = (audioWrite + 1) % audio.count
+        audioCount = min(audioCount + 1, audio.count)
+    }
 
     public init(rom: [UInt8]) throws {
         bus = try MacintoshBus(rom: rom)
@@ -32,6 +56,10 @@ public struct MacintoshClassic {
     public mutating func reset() throws {
         // Choose scanline zero on external reset; establish CA1 before clearing IFR.
         frameClocks = 0
+        audioWrite = 0
+        audioCount = 0
+        previousSound = 0
+        filteredSound = 0
         bus.via.setLine(.ca1, high: false)
         rtcClocks = 0
         rtcClockHigh = true
@@ -83,9 +111,12 @@ public struct MacintoshClassic {
         var remaining = clocks
         while remaining > 0 {
             let boundary = isVerticalBlank ? Self.verticalBlankClocks : Self.clocksPerFrame
-            let span = min(remaining, boundary - frameClocks)
+            let scanline = frameClocks / Self.clocksPerScanline
+            let lineEnd = (scanline + 1) * Self.clocksPerScanline
+            let span = min(remaining, lineEnd - frameClocks)
             frameClocks += span
             remaining -= span
+            if frameClocks == lineEnd { sampleAudio(scanline: scanline) }
             if frameClocks == boundary {
                 if frameClocks == Self.clocksPerFrame { frameClocks = 0 }
                 // MAME vblank_w drives the inverse of blanking onto CA1.
