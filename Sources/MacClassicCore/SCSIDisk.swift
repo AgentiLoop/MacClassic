@@ -1,28 +1,46 @@
-/// Read-only, 512-byte-sector SCSI direct-access target. No host file writes.
+import Foundation
+import Darwin
+
+/// 512-byte-sector SCSI target. Read-only unless explicitly enabled.
 public struct SCSIDisk: Equatable, Sendable {
-    public enum ImageError: Error, Equatable { case invalidSize(Int) }
+    public enum ImageError: Error, Equatable { case invalidSize(Int), notRegularFile, imageInUse }
     public struct Response: Equatable, Sendable {
         public var data: [UInt8] = []
         public var status: UInt8 = 0
+        public var dataOutCount: Int = 0
     }
 
-    private let image: [UInt8]
+    private var image: [UInt8]
+    private var backing: DiskFile?
+    private var pendingWrite: Range<Int>?
     private var senseKey: UInt8 = 0
     private var senseCode: UInt8 = 0
+    public let writable: Bool
     public var blockCount: Int { image.count / 512 }
     public private(set) var commandCount = 0
     public private(set) var bytesRead = 0
+    public private(set) var bytesWritten = 0
     public private(set) var lastCommand: [UInt8] = []
 
-    public init(image: [UInt8]) throws {
+    public init(image: [UInt8], writable: Bool = false) throws {
         guard !image.isEmpty, image.count % 512 == 0,
               image.count / 512 <= Int(UInt32.max) else { throw ImageError.invalidSize(image.count) }
         self.image = image
+        self.writable = writable
+    }
+
+    /// Opens an existing working copy, exclusively locked until all copies of this
+    /// target are released. Copies share host-file effects; they are not snapshots.
+    public init(writableImageAt url: URL) throws {
+        let file = try DiskFile(url: url)
+        try self.init(image: file.load(), writable: true)
+        backing = file
     }
 
     public mutating func reset() {
         senseKey = 0
         senseCode = 0
+        pendingWrite = nil
     }
 
     public static func commandLength(_ opcode: UInt8) -> Int {
@@ -36,6 +54,7 @@ public struct SCSIDisk: Equatable, Sendable {
     }
 
     public mutating func execute(_ cdb: [UInt8]) -> Response {
+        pendingWrite = nil
         commandCount += 1
         lastCommand = cdb
         guard let opcode = cdb.first, cdb.count == Self.commandLength(opcode) else {
@@ -66,10 +85,12 @@ public struct SCSIDisk: Equatable, Sendable {
             return Response(data: [UInt8(last >> 24), UInt8(truncatingIfNeeded: last >> 16),
                                    UInt8(truncatingIfNeeded: last >> 8), UInt8(truncatingIfNeeded: last),
                                    0, 0, 2, 0])
-        case 0x08, 0x28: // READ (6), READ (10)
+        case 0x08, 0x28, 0x0A, 0x2A: // READ/WRITE (6)/(10)
+            let writing = opcode == 0x0A || opcode == 0x2A
+            if writing && !writable { return failure(7, 0x27) }
             let lba: Int
             let count: Int
-            if opcode == 0x08 {
+            if opcode == 0x08 || opcode == 0x0A {
                 lba = Int(cdb[1] & 31) << 16 | Int(cdb[2]) << 8 | Int(cdb[3])
                 count = cdb[4] == 0 ? 256 : Int(cdb[4])
             } else {
@@ -77,28 +98,86 @@ public struct SCSIDisk: Equatable, Sendable {
                 count = Int(cdb[7]) << 8 | Int(cdb[8])
             }
             guard lba <= blockCount, count <= blockCount - lba else { return failure(5, 0x21) }
-            let data = Array(image[(lba * 512)..<((lba + count) * 512)])
+            let range = (lba * 512)..<((lba + count) * 512)
+            if writing {
+                if !range.isEmpty { pendingWrite = range }
+                return Response(dataOutCount: range.count)
+            }
+            let data = Array(image[range])
             bytesRead += data.count
             return Response(data: data)
         case 0x1A: // MODE SENSE (6), header and optional block descriptor
             guard cdb[2] & 0x3F == 0 else { return failure(5, 0x24) }
-            var data: [UInt8] = [3, 0, 0x80, 0] // write protected
+            let protection: UInt8 = writable ? 0 : 0x80
+            var data: [UInt8] = [3, 0, protection, 0]
             if cdb[1] & 8 == 0 {
                 let count = min(blockCount, 0xFFFFFF)
-                data = [11, 0, 0x80, 8, 0, UInt8(count >> 16),
+                data = [11, 0, protection, 8, 0, UInt8(count >> 16),
                         UInt8(truncatingIfNeeded: count >> 8), UInt8(truncatingIfNeeded: count), 0, 0, 2, 0]
             }
             return Response(data: Array(data.prefix(Int(cdb[4]))))
-        case 0x0A, 0x2A, 0x04, 0x15: // writes, format, mode select
-            return failure(7, 0x27)
+        case 0x04, 0x15: // format and mode select are not implemented
+            return writable ? failure(5, 0x20) : failure(7, 0x27)
         default:
             return failure(5, 0x20)
         }
+    }
+
+    /// Commit only a complete DATA OUT transfer. Host I/O errors stop the emulator
+    /// rather than acknowledging a write that was not saved.
+    public mutating func completeWrite(_ data: [UInt8]) throws -> Response {
+        let range = pendingWrite
+        pendingWrite = nil
+        guard let range, data.count == range.count else { return failure(5, 0x24) }
+        try backing?.write(data, at: range.lowerBound)
+        image.replaceSubrange(range, with: data)
+        bytesWritten += data.count
+        return Response()
     }
 
     private mutating func failure(_ key: UInt8, _ code: UInt8) -> Response {
         senseKey = key
         senseCode = code
         return Response(status: 2)
+    }
+}
+
+/// FileHandle offsets and writes are protected across value copies of a target.
+private final class DiskFile: @unchecked Sendable, Equatable {
+    private let handle: FileHandle
+    private let lock = NSLock()
+
+    static func == (lhs: DiskFile, rhs: DiskFile) -> Bool { lhs === rhs }
+
+    init(url: URL) throws {
+        handle = try FileHandle(forUpdating: url)
+        do {
+            var info = stat()
+            guard fstat(handle.fileDescriptor, &info) == 0,
+                  info.st_mode & S_IFMT == S_IFREG else { throw SCSIDisk.ImageError.notRegularFile }
+            guard flock(handle.fileDescriptor, LOCK_EX | LOCK_NB) == 0 else {
+                throw SCSIDisk.ImageError.imageInUse
+            }
+        } catch {
+            try? handle.close()
+            throw error
+        }
+    }
+
+    deinit { try? handle.close() }
+
+    func load() throws -> [UInt8] {
+        lock.lock()
+        defer { lock.unlock() }
+        try handle.seek(toOffset: 0)
+        return Array(try handle.readToEnd() ?? Data())
+    }
+
+    func write(_ bytes: [UInt8], at offset: Int) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try handle.seek(toOffset: UInt64(offset))
+        try handle.write(contentsOf: Data(bytes))
+        try handle.synchronize()
     }
 }
