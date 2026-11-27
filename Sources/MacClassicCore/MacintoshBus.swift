@@ -29,9 +29,9 @@ public struct MacintoshBus: M68KBus {
         via.directionB & 0x40 != 0 && via.outputB & 0x40 == 0
     }
     public private(set) var overlayEnabled = true
-    /// Port inputs follow MAME's SE/Classic handlers: PA reads $81 (mac_via_in_a);
-    /// PB bit 3 is high while no ADB interrupt is pending and the RTC data bit (0) is
-    /// low because the RTC is not emulated yet (mac_via_in_b_se).
+    private var rtc = RTCParameterRAM()
+    /// PA reads $81; PB3 is ADB status. RTC uses PB0 data, PB1 clock, PB2 active-low select.
+    /// RTC data reads low after reset; undriven control pins are assumed pulled high.
     public var via: VIA6522 = {
         var via = VIA6522()
         via.inputA = 0x81
@@ -163,6 +163,8 @@ public struct MacintoshBus: M68KBus {
             if register == .orb || register == .ddrb {
                 // Undriven state pins are assumed pulled high (idle after reset).
                 let pins = via.outputB | ~via.directionB
+                rtc.drive(pins)
+                via.inputB = (via.inputB & ~1) | rtc.data
                 adb.select((pins >> 4) & 3)
                 adb.driveStatus(via: &via)
             }
@@ -225,6 +227,8 @@ public struct MacintoshBus: M68KBus {
         overlayEnabled = true
         adb.reset(via: &via)
         via.reset()
+        rtc.resetSerial()
+        via.inputB &= ~1
         scsi.reset()
         swim.reset()
         scc.reset()
