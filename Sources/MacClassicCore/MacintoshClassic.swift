@@ -3,6 +3,10 @@ import M68K
 public struct MacintoshClassic {
     /// CPU clocks per VIA E clock (MAME: VIA at C7M/10).
     public static let clocksPerVIATick = 10
+    /// MAME mac128.cpp raster: 704 pixel clocks per line, two pixels per CPU clock.
+    public static let clocksPerScanline = 352
+    public static let clocksPerFrame = clocksPerScanline * 370
+    public static let verticalBlankClocks = clocksPerScanline * 28
     /// CPU clocks that pass per `step()` while the CPU is stopped.
     public static let stoppedStepClocks = 10
 
@@ -11,6 +15,8 @@ public struct MacintoshClassic {
     public private(set) var elapsedClocks: UInt64 = 0
     public private(set) var executedInstructions: UInt64 = 0
     private var viaClockRemainder = 0
+    private var frameClocks = 0
+    public var isVerticalBlank: Bool { frameClocks < Self.verticalBlankClocks }
 
     public init(rom: [UInt8]) throws {
         bus = try MacintoshBus(rom: rom)
@@ -20,6 +26,9 @@ public struct MacintoshClassic {
     /// Reset the machine without erasing RAM. Recreate the CPU so STOP and
     /// diagnostic state cannot leak across an external machine reset.
     public mutating func reset() throws {
+        // Choose scanline zero on external reset; establish CA1 before clearing IFR.
+        frameClocks = 0
+        bus.via.setLine(.ca1, high: false)
         bus.resetDevices()
         cpu = MC68000()
         try cpu.reset(memory: &bus)
@@ -55,5 +64,17 @@ public struct MacintoshClassic {
         viaClockRemainder += clocks
         bus.via.tick(count: viaClockRemainder / Self.clocksPerVIATick)
         viaClockRemainder %= Self.clocksPerVIATick
+        var remaining = clocks
+        while remaining > 0 {
+            let boundary = isVerticalBlank ? Self.verticalBlankClocks : Self.clocksPerFrame
+            let span = min(remaining, boundary - frameClocks)
+            frameClocks += span
+            remaining -= span
+            if frameClocks == boundary {
+                if frameClocks == Self.clocksPerFrame { frameClocks = 0 }
+                // MAME vblank_w drives the inverse of blanking onto CA1.
+                bus.via.setLine(.ca1, high: !isVerticalBlank)
+            }
+        }
     }
 }
