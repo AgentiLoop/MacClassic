@@ -11,6 +11,8 @@ public enum MacintoshBusError: Error, Equatable {
 public struct MacintoshBus: M68KBus {
     public static let romSize = 512 * 1024
     public static let ramSize = 4 * 1024 * 1024
+    /// Below the 68000 autovector range at $FFFFF0, which stays undecoded here.
+    public static let absentHighMemory: Range<UInt32> = 0xF00000..<0xFFFFF0
     public private(set) var overlayEnabled = true
     private let rom: [UInt8]
     private var ram = [UInt8](repeating: 0, count: ramSize)
@@ -27,6 +29,11 @@ public struct MacintoshBus: M68KBus {
             return overlayEnabled ? rom[Int(address) & (Self.romSize - 1)] : ram[Int(address)]
         case 0x400000..<0x500000:
             return rom[Int(address) & (Self.romSize - 1)]
+        case Self.absentHighMemory:
+            // MAME macse_map (used by macclasc) installs nothing here; its memory
+            // map comment calls it "Open bus???". Reads return 0 as an assumed
+            // deterministic value, not an electrical open-bus model.
+            return 0
         default:
             throw MacintoshBusError.unmappedRead(address)
         }
@@ -42,10 +49,13 @@ public struct MacintoshBus: M68KBus {
             ram[Int(address)] = value
         case 0x400000..<0x500000:
             break // ROM is read-only.
+        case Self.absentHighMemory:
+            break // No device: writes have no effect.
         default:
             throw MacintoshBusError.unmappedWrite(address, value)
         }
     }
+
 
     public mutating func readWord(at address: UInt32) throws -> UInt16 {
         UInt16(try readByte(at: address)) << 8 | UInt16(try readByte(at: address &+ 1))

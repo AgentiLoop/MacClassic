@@ -71,12 +71,44 @@ private func rom(program: [UInt16] = [0x7007, 0x4E72, 0x2700]) -> [UInt8] {
 
 @Test func unimplementedHardwareReportsTheActualAccess() throws {
     var bus = try MacintoshBus(rom: rom())
-    #expect(throws: MacintoshBusError.unmappedRead(0xF80000)) {
-        try bus.readByte(at: 0xFFF80000)
+    #expect(throws: MacintoshBusError.unmappedRead(0xEFFFFF)) {
+        try bus.readByte(at: 0xFFEFFFFF)
+    }
+    #expect(throws: MacintoshBusError.unmappedRead(0xFFFFF0)) {
+        try bus.readByte(at: 0xFFFFF0)
     }
     #expect(throws: MacintoshBusError.unmappedWrite(0xE80000, 0x42)) {
         try bus.writeByte(0x42, at: 0xE80000)
     }
+    #expect(throws: MacintoshBusError.unmappedWrite(0xFFFFF0, 0x42)) {
+        try bus.writeByte(0x42, at: 0xFFFFF0)
+    }
+}
+
+@Test func absentHighMemoryReadsZeroAndIgnoresWrites() throws {
+    var bus = try MacintoshBus(rom: rom())
+    #expect(try bus.readByte(at: 0xF00000) == 0)
+    #expect(try bus.readByte(at: 0xFFFFEF) == 0)
+    #expect(try bus.readWord(at: 0xFFF80000) == 0)
+    #expect(try bus.readLong(at: 0xF80000) == 0)
+    #expect(try bus.readLong(at: 0xFFFFEC) == 0)
+    try bus.writeLong(0xFFFF_FFFF, at: 0xF80000)
+    try bus.writeWord(0xFFFF, at: 0xFFFFEE)
+    #expect(try bus.readLong(at: 0xF80000) == 0)
+    #expect(bus.overlayEnabled) // no side effect on low memory
+    #expect(try bus.readLong(at: 0) == 0x2000)
+}
+
+@Test func ROMSignatureProbeOfAbsentHighMemoryTakesTheNormalBranch() throws {
+    // The Classic ROM at $401BEA: move.l #$55AAAA55,d1; move.l $F80000,d0;
+    // cmp.l d1,d0; bne.s +10. No signature at $F80000, so the branch is taken.
+    var machine = try MacintoshClassic(rom: rom(program: [
+        0x223C, 0x55AA, 0xAA55, 0x2039, 0x00F8, 0x0000, 0xB081, 0x660A,
+        0x7401, 0x4E72, 0x2700
+    ]))
+    for _ in 0..<4 { try machine.step() }
+    #expect(machine.cpu[data: 0] == 0)
+    #expect(machine.cpu.programCounter == 0x400110 + 10)
 }
 
 @Test func CPUWritesRAMThroughTheMachineBus() throws {
