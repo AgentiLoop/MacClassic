@@ -89,7 +89,8 @@ public struct MacintoshBus: M68KBus {
         guard rom.count == Self.romSize else { throw MacintoshBusError.invalidROMSize(rom.count) }
         self.rom = try videoMode.prepareROM(rom)
         self.videoMode = videoMode
-        videoRAM = [UInt8](repeating: 0, count: videoMode == .classic ? 0 : videoMode.byteCount)
+        // Map the full 256 KiB video aperture; QuickDraw reads beyond the visible bitmap.
+        videoRAM = [UInt8](repeating: 0, count: videoMode == .classic ? 0 : 0x40000)
     }
 
     public mutating func readByte(at address: UInt32) throws -> UInt8 {
