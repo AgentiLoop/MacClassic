@@ -26,10 +26,18 @@ var positional: [String] = []
 var display = false
 var snapshot: String?
 var diskPath: String?
+var videoMode = ClassicVideoMode.classic
 var index = 0
 while index < arguments.count {
     switch arguments[index] {
     case "--display": display = true
+    case "--resolution":
+        index += 1
+        guard index < arguments.count, let mode = ClassicVideoMode(rawValue: arguments[index]) else {
+            print("--resolution requires 512x342 or 800x600 (experimental monochrome).")
+            exit(2)
+        }
+        videoMode = mode
     case "--disk":
         index += 1
         guard index < arguments.count else {
@@ -49,7 +57,7 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--disk image (read-only)] [--display] [--snapshot path.png]")
+    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--disk image (read-only)] [--display] [--resolution 512x342|800x600] [--snapshot path.png]")
     exit(2)
 }
 guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit > 0 else {
@@ -59,7 +67,10 @@ guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit >
 
 do {
     let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
-    var machine = try MacintoshClassic(rom: rom)
+    var machine = try MacintoshClassic(rom: rom, videoMode: videoMode)
+    if videoMode != .classic {
+        print("Experimental 800×600 monochrome desktop: ROM patched in memory only; fixed-screen software may be incompatible.")
+    }
     if let diskPath {
         let image = Array(try Data(contentsOf: URL(fileURLWithPath: diskPath)))
         try machine.bus.scsi.attachDisk(image)
