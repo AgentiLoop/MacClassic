@@ -1,4 +1,5 @@
 import Foundation
+import M68K
 import Testing
 @testable import MacClassicCore
 
@@ -8,6 +9,12 @@ import Testing
     #expect(ClassicVideoMode.classic.bytesPerRow == 64)
     #expect(ClassicVideoMode.experimental800x600.width == 800)
     #expect(ClassicVideoMode.experimental800x600.height == 600)
+
+    #expect(ClassicVideoMode(rawValue: "1024x768") == .experimental1024x768)
+    #expect(ClassicVideoMode.experimental1024x768.width == 1024)
+    #expect(ClassicVideoMode.experimental1024x768.height == 768)
+    #expect(ClassicVideoMode.experimental1024x768.bytesPerRow == 128)
+    #expect(ClassicVideoMode.experimental1024x768.byteCount == 98_304)
     #expect(ClassicVideoMode.experimental800x600.bytesPerRow == 100)
     #expect(ClassicVideoMode.experimental800x600.byteCount == 60_000)
     let original = [UInt8](repeating: 0xFF, count: MacintoshBus.romSize)
@@ -100,7 +107,8 @@ struct ExperimentalVideoROMTests {
             #expect(try bus.readByte(at: address) == byte)
         }
         #expect(throws: MacintoshBusError.unmappedRead(0x53FFFF)) { try bus.readByte(at: 0x53FFFF) }
-        #expect(throws: MacintoshBusError.unmappedRead(0x53000A)) { try bus.readByte(at: 0x53000A) }
+        let helperEnd = ClassicVideoMode.setupBase + UInt32(ClassicVideoMode.setupCode.count)
+        #expect(throws: MacintoshBusError.unmappedRead(helperEnd)) { try bus.readByte(at: helperEnd) }
         bus.resetDevices()
         #expect(bus.overlayEnabled)
         #expect(bus.screenPixels() == pixels)
@@ -108,17 +116,79 @@ struct ExperimentalVideoROMTests {
         #expect(try bus.readByte(at: 0x580001) == 0) // SCSI, not video memory.
     }
 
+    @Test func largeModePatchesAndCursorHelpers() throws {
+        let original = try rom()
+        var bus = try MacintoshBus(rom: original, videoMode: .experimental1024x768)
+        #expect(try rom() == original)
+        for offset: UInt32 in [1490, 4272, 4528, 4568, 4586] {
+            #expect(try bus.readWord(at: 0x400000 + offset) == 128)
+        }
+        for offset: UInt32 in [1546, 2252, 4264, 102054, 102298, 102324] {
+            #expect(try bus.readWord(at: 0x400000 + offset) == 768)
+        }
+        for offset: UInt32 in [1550, 2254, 4268, 102304] {
+            #expect(try bus.readWord(at: 0x400000 + offset) == 1024)
+        }
+        #expect(try bus.readLong(at: 0x400000 + 4276) == 98_304)
+        #expect(try bus.readWord(at: 0x400000 + 101886) == 0x4EB9)
+        #expect(try bus.readLong(at: 0x400000 + 101888) == 0x53000A)
+        #expect(try bus.readWord(at: 0x400000 + 102084) == 0x4EB9)
+        #expect(try bus.readLong(at: 0x400000 + 102086) == 0x530016)
+        // A low-memory write releases the bus's boot overlay before helper execution.
+        try bus.writeByte(0, at: 0x10000)
+        #expect(!bus.overlayEnabled)
+        var cpu = MC68000()
+        cpu.stopsOnIllegalInstruction = true
+        cpu.stopsOnAddressError = true
+        cpu.supervisorStackPointer = 0x10000
+        cpu.programCounter = 0x400000 + 101886
+        cpu[data: 0] = 0xFFFFFFFF
+        for _ in 0..<4 { try cpu.step(memory: &bus) }
+        #expect(cpu.programCounter == 0x400000 + 101892)
+        #expect(cpu.supervisorStackPointer == 0x10000)
+        #expect(cpu[address: 0] == 0x088C)
+        #expect(cpu[data: 0] == 128)
+        // Execute the displaced row store and advance; stride must be +128, not -128.
+        cpu[address: 1] = 0x540000
+        try bus.writeLong(0x12345678, at: 0x088C)
+        try cpu.step(memory: &bus)
+        try cpu.step(memory: &bus)
+        #expect(try bus.readLong(at: 0x540000) == 0x12345678)
+        #expect(cpu[address: 1] == 0x540080)
+        cpu.programCounter = 0x400000 + 102084
+        cpu[data: 5] = 0xFFFFFFFF
+        cpu[data: 1] = 767
+        cpu[address: 1] = 0x540000
+        for _ in 0..<5 { try cpu.step(memory: &bus) }
+        #expect(cpu.programCounter == 0x400000 + 102090)
+        #expect(cpu.supervisorStackPointer == 0x10000)
+        #expect(cpu[data: 5] == 128)
+        #expect(cpu[data: 1] == 767 * 128)
+        #expect(cpu[address: 1] == 0x540000 + 767 * 128)
+    }
+
+    @Test func largeModeFramebufferCorners() throws {
+        var bus = try MacintoshBus(rom: rom(), videoMode: .experimental1024x768)
+        #expect(bus.displayWidth == 1024 && bus.displayHeight == 768)
+        for (offset, byte): (UInt32, UInt8) in [(0, 0x80), (127, 1), (128, 0x80),
+                                                (767 * 128, 0x80), (98_303, 1)] {
+            try bus.writeByte(byte, at: 0x540000 + offset)
+        }
+        try bus.writeLong(0x12345678, at: 0x558000)
+        #expect(try bus.readLong(at: 0x558000) == 0x12345678)
+        let pixels = bus.screenPixels()
+        #expect(pixels.count == 786_432)
+        #expect(pixels.enumerated().filter { $0.element == 0 }.map(\.offset) == [0, 1023, 1024, 785408, 786431])
+        bus.resetDevices()
+        #expect(bus.screenPixels() == pixels)
+    }
+
     @Test func rasterAndAudioClocksAreIndependentOfDesktopSize() throws {
         let original = try rom()
-        var classic = try MacintoshClassic(rom: original)
-        var larger = try MacintoshClassic(rom: original, videoMode: .experimental800x600)
         // Startup paths differ because only the experimental ROM skips its checksum.
-        // Both must still generate one audio sample per 352 CPU clocks.
-        for _ in 0..<1000 {
-            try classic.step()
-            try larger.step()
-        }
-        for var machine in [classic, larger] {
+        for mode: ClassicVideoMode in [.classic, .experimental800x600, .experimental1024x768] {
+            var machine = try MacintoshClassic(rom: original, videoMode: mode)
+            for _ in 0..<1000 { try machine.step() }
             let clocks = Int(machine.elapsedClocks)
             #expect(machine.drainAudio().count == clocks / MacintoshClassic.clocksPerScanline)
             #expect(machine.isVerticalBlank == (clocks % MacintoshClassic.clocksPerFrame < MacintoshClassic.verticalBlankClocks))
