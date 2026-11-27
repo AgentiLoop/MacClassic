@@ -40,17 +40,61 @@ import MacClassicCore
     #expect(swim.mode == 0x12 && swim.phases == 0)
 }
 
-@Test func swimMotorActivationFailsWithoutMutation() throws {
+@Test func swimNoDriveMotorStatusAndDelayedShutdown() throws {
     var swim = SWIM()
-    try swim.write(0, to: 7)
-    let before = swim
-    #expect(throws: SWIM.UnsupportedOperation.motorActivation) { try swim.read(9) }
-    #expect(swim == before)
-    #expect(throws: SWIM.UnsupportedOperation.motorActivation) { try swim.write(0, to: 9) }
-    #expect(swim == before)
-    _ = try swim.read(8)
+    #expect(try swim.read(9) == 0)
+    #expect(swim.motorActive && swim.control == 0x10)
+    #expect(try swim.read(13) == 0xA0)
+    #expect(try swim.read(8) == 0xA0)
+    #expect(swim.control == 0x40)
+    swim.advance(SWIM.motorOffDelayClocks - 1)
+    #expect(try swim.read(8) == 0xA0) // Repeated off must not restart the timer.
+    swim.advance(1)
+    #expect(!swim.motorActive)
+    #expect(try swim.read(13) == 0x80)
+    #expect(try swim.read(12) == 0xFF)
+}
+
+@Test func swimImmediateShutdownAndReenable() throws {
+    var swim = SWIM()
+    try swim.write(0, to: 13)
+    try swim.write(4, to: 15)
+    _ = try swim.read(14)
+    #expect(try swim.read(9) == 0xA4)
+    #expect(try swim.read(8) == 0x84)
+    #expect(!swim.motorActive)
     swim.reset()
+    try swim.write(0, to: 9)
+    try swim.write(0, to: 8)
+    swim.advance(SWIM.motorOffDelayClocks - 1)
+    try swim.write(0, to: 9)
+    swim.advance(SWIM.motorOffDelayClocks)
+    #expect(swim.motorActive)
+    try swim.write(0, to: 8)
+    swim.advance(SWIM.motorOffDelayClocks)
+    #expect(!swim.motorActive)
+    try swim.write(0, to: 9)
+    try swim.write(0, to: 8)
+    swim.reset()
+    swim.advance(SWIM.motorOffDelayClocks)
     #expect(swim == SWIM())
+}
+
+@Test func swimActiveWriteRejectionIsAtomic() throws {
+    var swim = SWIM()
+    try swim.write(0, to: 9)
+    let active = swim
+    #expect(throws: SWIM.UnsupportedOperation.activeTransfer) { try swim.read(15) }
+    #expect(swim == active)
+    try swim.write(0, to: 8)
+    let delayed = swim
+    #expect(throws: SWIM.UnsupportedOperation.activeTransfer) { try swim.write(0, to: 15) }
+    #expect(swim == delayed)
+    swim.reset()
+    try swim.write(0, to: 15)
+    let idle = swim
+    #expect(throws: SWIM.UnsupportedOperation.activeTransfer) { try swim.write(0, to: 9) }
+    #expect(swim == idle)
 }
 
 @Test func swimEnhancedUnlockAndCancellation() throws {
@@ -117,8 +161,12 @@ private func swimROM() -> [UInt8] {
     #expect(bus.swim.isEnhanced)
     bus.resetDevices()
     #expect(bus.swim == SWIM())
-    #expect(throws: SWIM.UnsupportedOperation.motorActivation) { try bus.readWord(at: 0xD01200) }
-    #expect(bus.swim == SWIM())
+    #expect(try bus.readWord(at: 0xD01200) == 0)
+    #expect(bus.swim.motorActive)
+    #expect(try bus.readWord(at: 0xD01A00) == 0xA0A0)
+    try bus.writeWord(0, at: 0xD01000)
+    bus.swim.advance(SWIM.motorOffDelayClocks)
+    #expect(try bus.readWord(at: 0xD01A00) == 0x8080)
 }
 
 @Test func swimBusAndMachineResetClearStateAndUnlock() throws {
@@ -145,4 +193,36 @@ private func swimROM() -> [UInt8] {
     try machine.step()
     #expect(machine.cpu.programCounter == 0x400102)
     #expect(machine.bus.swim == SWIM())
+}
+
+@Test func swimShutdownAdvancesDuringInstructionsStopAndInterruptEntry() throws {
+    var bytes = swimROM()
+    bytes[0x101] = 0x71 // NOP
+    bytes[0x102] = 0x4E // STOP #$2000
+    bytes[0x103] = 0x72
+    bytes[0x104] = 0x20
+    var machine = try MacintoshClassic(rom: bytes)
+    try machine.bus.swim.write(0, to: 9)
+    try machine.bus.swim.write(0, to: 8)
+    machine.bus.swim.advance(SWIM.motorOffDelayClocks - 4)
+    #expect(try machine.step() == 4)
+    #expect(!machine.bus.swim.motorActive)
+    try machine.step()
+    #expect(machine.cpu.isStopped)
+    try machine.bus.swim.write(0, to: 9)
+    try machine.bus.swim.write(0, to: 8)
+    machine.bus.swim.advance(SWIM.motorOffDelayClocks - 11)
+    #expect(try machine.step() == 10)
+    #expect(machine.bus.swim.motorActive)
+    try machine.bus.writeLong(0x400100, at: 0x64) // Level-one vector.
+    machine.bus.via.write(0x82, to: .ier)
+    machine.bus.via.setLine(.ca1, high: true)
+    machine.bus.via.setLine(.ca1, high: false)
+    // Leave eleven clocks: STOP's ten alone cannot expire the countdown.
+    try machine.bus.swim.write(0, to: 9)
+    try machine.bus.swim.write(0, to: 8)
+    machine.bus.swim.advance(SWIM.motorOffDelayClocks - 11)
+    #expect(try machine.step() == 54)
+    #expect(!machine.bus.swim.motorActive)
+    #expect(!machine.cpu.isStopped)
 }
