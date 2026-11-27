@@ -49,7 +49,13 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   Arbitration, target/test/block-DMA modes, DMA starts and pseudo-DMA accesses
   report explicit unsupported-operation errors. No disk is attached and no
   successful data transfer is simulated.
-- Twenty-three synthetic tests independent of any copyrighted ROM.
+- SWIM idle IWM-compatibility registers at `$D00000–$DFFFFF`: phase/drive
+  switches, Q6/Q7 register selection, mode writes and reset. A9–A12 select the
+  switch; word reads duplicate the byte and word writes use the lower byte,
+  with one device access per word. No floppy drives are attached: the sense
+  input is assumed high. Motor activation and the enhanced-mode unlock report
+  explicit errors; active transfers, drive mechanics and enhanced mode are absent.
+- Thirty-one synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
@@ -57,23 +63,25 @@ The initial memory-map/overlay policy follows the executable `ram_w_se` and
 trigger (normal ROM access); hardware-accurate overlay decoding still needs
 validation. SCSI decoding and IRQ priority were checked against `macse_scsi_r/w`,
 `field_interrupts` and `mac_via_out_b_se`; pseudo-DMA aliases against
-`src/mame/apple/macscsi.cpp`. The current tests verify the implemented policy,
-not full hardware parity.
+`src/mame/apple/macscsi.cpp`. SWIM idle behavior was checked against
+`src/devices/machine/swim1.cpp` (`device_reset`, `read`, `iwm_control`,
+`iwm_mode_w`); bus lanes against `mac_iwm_r/w`. The current tests verify the
+implemented subset, not full hardware parity.
 
 ## Verified on 2026-11-27
 
-`swift test` passed all twenty-three tests (debug and release). The supplied
+`swift test` passed all thirty-one tests (debug and release). The supplied
 524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
-probe loaded PC `0040002A` and SSP `A49F9914`. With SCSI decoding it passes the
-previous read at `$5FEF10`, runs 524,326 instructions (4,456,844 CPU clocks),
-and halts at PC `00401C8C` on an unmapped read of `$DFFDFF`.
-The overlay is still on at that point. This is an expected diagnostic for
-missing hardware, not a successful boot.
+probe loaded PC `0040002A` and SSP `A49F9914`. With idle SWIM decoding it passes
+its previous read at `$DFFDFF`, runs 529,506 instructions (4,528,344 CPU clocks),
+and halts at PC `004005A4` on an unmapped read of `$9FFFF7` in the SCC range.
+The overlay is off at that point. Debug and release probes reach the same
+boundary. This is a missing-hardware diagnostic, not a successful boot.
 
 ## Next work
 
-Investigate the floppy-controller read at `$DFFDFF`, then implement the missing
-VBL and one-second interrupts on CA1/CA2, RTC, ADB and SCC.
+Investigate SCC initialization at `$9FFFF7`, then implement the missing
+VBL and one-second interrupts on CA1/CA2, RTC and ADB.
 SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
 `IMG/macos755.img` is present but is not loaded, modified or committed by this
 stage. Booting it requires storage support and the remaining machine devices.
