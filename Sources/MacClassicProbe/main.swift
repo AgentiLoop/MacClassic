@@ -12,7 +12,7 @@ func report(_ machine: MacintoshClassic) {
                  via.outputA, via.directionA, via.outputB, via.directionB, via.auxiliaryControl,
                  via.peripheralControl, via.interruptEnable, via.interruptFlags, via.timer1Counter, via.timer2Counter))
     if let disk = machine.bus.scsi.disk {
-        print("SCSI commands=\(disk.commandCount) bytesRead=\(disk.bytesRead) lastCDB=\(disk.lastCommand.map { String(format: "%02X", $0) }.joined(separator: " "))")
+        print("SCSI commands=\(disk.commandCount) bytesRead=\(disk.bytesRead) bytesWritten=\(disk.bytesWritten) lastCDB=\(disk.lastCommand.map { String(format: "%02X", $0) }.joined(separator: " "))")
         var scsi = machine.bus.scsi
         print("SCSI ICR=\(hex(UInt32(scsi.read(.initiatorCommand)))) mode=\(hex(UInt32(scsi.mode))) TCR=\(hex(UInt32(scsi.targetCommand))) bus=\(hex(UInt32(scsi.read(.busStatus)))) status=\(hex(UInt32(scsi.read(.busAndStatus))))")
     }
@@ -26,6 +26,7 @@ var positional: [String] = []
 var display = false
 var snapshot: String?
 var diskPath: String?
+var writableDisk = false
 var videoMode = ClassicVideoMode.classic
 var index = 0
 while index < arguments.count {
@@ -38,10 +39,15 @@ while index < arguments.count {
             exit(2)
         }
         videoMode = mode
-    case "--disk":
+    case "--disk", "--writable-disk":
+        guard diskPath == nil else {
+            print("Choose exactly one --disk or --writable-disk image.")
+            exit(2)
+        }
+        writableDisk = arguments[index] == "--writable-disk"
         index += 1
-        guard index < arguments.count else {
-            print("--disk requires an image path.")
+        guard index < arguments.count, !arguments[index].hasPrefix("--") else {
+            print("Disk option requires an image path.")
             exit(2)
         }
         diskPath = arguments[index]
@@ -57,7 +63,7 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--disk image (read-only)] [--display] [--resolution 512x342|800x600|1024x768] [--snapshot path.png]")
+    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|800x600|1024x768] [--snapshot path.png]")
     exit(2)
 }
 guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit > 0 else {
@@ -72,9 +78,15 @@ do {
         print("Experimental \(videoMode.width)×\(videoMode.height) monochrome desktop: ROM patched in memory only; fixed-screen software may be incompatible.")
     }
     if let diskPath {
-        let image = Array(try Data(contentsOf: URL(fileURLWithPath: diskPath)))
-        try machine.bus.scsi.attachDisk(image)
-        print("Attached read-only SCSI ID 0: \(diskPath) (\(image.count) bytes)")
+        let url = URL(fileURLWithPath: diskPath)
+        if writableDisk {
+            try machine.bus.scsi.attachWritableDisk(at: url)
+            print("Attached WRITABLE SCSI ID 0: \(diskPath). Completed writes are saved immediately; use a working copy.")
+        } else {
+            let image = Array(try Data(contentsOf: url))
+            try machine.bus.scsi.attachDisk(image)
+            print("Attached read-only SCSI ID 0: \(diskPath) (\(image.count) bytes)")
+        }
     }
     print("Reset PC=\(hex(machine.cpu.programCounter)) SSP=\(hex(machine.cpu.supervisorStackPointer)) ROM=\(rom.count) bytes")
     if display {
