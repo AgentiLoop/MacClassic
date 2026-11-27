@@ -66,13 +66,13 @@ not full hardware parity.
 524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
 probe loaded PC `0040002A` and SSP `A49F9914`. With SCSI decoding it passes the
 previous read at `$5FEF10`, runs 524,326 instructions (4,456,844 CPU clocks),
-and halts at PC `00401C8C` on an unmapped read of `$DFFEFF`.
+and halts at PC `00401C8C` on an unmapped read of `$DFFDFF`.
 The overlay is still on at that point. This is an expected diagnostic for
 missing hardware, not a successful boot.
 
 ## Next work
 
-Investigate the floppy-controller read at `$DFFEFF`, then implement the missing
+Investigate the floppy-controller read at `$DFFDFF`, then implement the missing
 VBL and one-second interrupts on CA1/CA2, RTC, ADB and SCC.
 SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
 `IMG/macos755.img` is present but is not loaded, modified or committed by this
