@@ -46,8 +46,8 @@ public struct MacintoshClassic {
         audioCount = min(audioCount + 1, audio.count)
     }
 
-    public init(rom: [UInt8]) throws {
-        bus = try MacintoshBus(rom: rom)
+    public init(rom: [UInt8], videoMode: ClassicVideoMode = .classic) throws {
+        bus = try MacintoshBus(rom: rom, videoMode: videoMode)
         try reset()
     }
 
