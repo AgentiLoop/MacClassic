@@ -159,6 +159,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private let snapshot: String?
     private var timer: Timer?
     private let screen = ScreenView()
+    private let audio = ClassicAudio()
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1024, height: 684),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
@@ -196,12 +197,15 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
         window.center()
         window.makeKeyAndOrderFront(nil)
         app.activate(ignoringOtherApps: true)
-        // One emulated raster frame per host tick; no catch-up or audio synchronization yet.
+        do { try audio.start() }
+        catch { print("Unable to start audio output: \(error)") }
+        // One emulated raster frame per host tick, including its sound samples.
         timer = Timer(timeInterval: Double(MacintoshClassic.clocksPerFrame) / 7_833_600,
                       target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         RunLoop.main.add(timer!, forMode: .common)
         app.run()
         screen.releaseInput()
+        audio.stop()
         timer?.invalidate()
     }
 
@@ -218,6 +222,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
             if machine.executedInstructions >= limit {
                 finish("Instruction limit reached — not boot verification")
             } else {
+                audio.enqueue(machine.drainAudio())
                 screen.refresh(machine.bus)
             }
         } catch {
@@ -228,6 +233,8 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private func finish(_ reason: String) {
         timer?.invalidate()
         timer = nil
+        audio.enqueue(machine.drainAudio())
+        audio.finish()
         screen.refresh(machine.bus)
         window.title = "MacClassic — \(reason)"
         print(reason)
@@ -240,6 +247,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        audio.stop()
         screen.releaseInput()
     }
 
@@ -253,6 +261,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
 
     func windowWillClose(_ notification: Notification) {
         screen.releaseInput()
+        audio.stop()
         timer?.invalidate()
         NSApplication.shared.stop(nil)
         let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero,
