@@ -27,7 +27,12 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
 - Startup ROM overlay; low-memory writes expose RAM, reset restores overlay
   without clearing RAM. Normal ROM mapping is read-only.
 - Explicit host errors for unimplemented addresses, rather than fake device data.
-- Six synthetic tests independent of any copyrighted ROM.
+- `$F00000–$FFFFEF` is treated as absent hardware: reads return 0, writes are
+  ignored. MAME's `macse_map` (used by `macclasc`) installs no device there and
+  its map comment calls the range "Open bus???". Returning 0 is an assumption,
+  not an electrical open-bus model. The autovector range `$FFFFF0–$FFFFFF` is
+  still undecoded and reports an error.
+- Eight synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
@@ -37,16 +42,18 @@ validation. The current tests verify the implemented policy, not hardware parity
 
 ## Verified on 2026-11-27
 
-`swift test` passed all six tests. The supplied 524288-byte ROM has SHA-1
-`ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The probe loaded PC `0040002A`
-and SSP `A49F9914`. After eight instructions / 80 CPU clocks it halted at PC
-`00401BF0` on a read of `00F80000`, with SSP now `00002000`.
-This is an expected diagnostic for missing hardware, not a successful boot.
+`swift test` passed all eight tests (debug and release). The supplied
+524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
+probe loaded PC `0040002A` and SSP `A49F9914`. The ROM reads `$F80000`,
+compares it with `$55AAAA55`, and takes the normal branch at `$401BF8`. After
+15 instructions / 154 CPU clocks it halts at PC `00401C14` on a byte write of
+`$18` to `00EFE7FE` (VIA range). This is an expected diagnostic for missing
+hardware, not a successful boot.
 
 ## Next work
 
-Investigate the `F80000` access and implement the correct Classic device decoding;
-then add VIA, timers/interrupts, RTC/ADB, SCC, SWIM floppy and SCSI support.
+Implement the 6522 VIA (next access: write at `$EFE7FE`), then timers/interrupts,
+RTC/ADB, SCC, SWIM floppy and SCSI support.
 Video, audio, storage images, input, real-time pacing and a macOS window are not
 implemented. Address-map mirrors and bus timing also require hardware validation.
 Do not put any of these Macintosh devices in the shared M68K package.
