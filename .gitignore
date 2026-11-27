@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+.agent/
+.DS_Store
+ROM/
+ROMs/
