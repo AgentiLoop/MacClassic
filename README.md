@@ -1,177 +1,120 @@
 # MacClassic
 
-A Macintosh Classic emulator in Swift, using the sibling `../M68K` package for
+A Macintosh Classic emulator in Swift using the sibling `../M68K` package for
 processor code. Macintosh-specific memory and devices stay in this repository.
+The emulator remains incomplete; passing tests or exhausting an instruction
+budget does not establish full hardware or application compatibility.
 
-## RTC/PRAM integration
+## Build and run
 
-`Sources/MacClassicCore/RTCParameterRAM.swift` implements 256 session-local
-parameter bytes, legacy and extended serial addressing, and write protection.
-`MacintoshBus.swift` connects PB0 data, PB1 clock and PB2 active-low chip select.
-ORB and DDRB writes both update the effective pins; undriven pins are assumed high.
-Reset cancels an incomplete transfer and clears serial output, but preserves the
-parameter bytes, stored seconds and write-protection setting.
-
-The seconds register starts at zero and can be read/written, but does not tick.
-There is no host-clock synchronization or PRAM persistence across launches.
-This is a serial PRAM subset, not a complete real-time clock.
-
-Release tests with the local ROM enabled pass: 99 tests. RTC regressions exercise
-all 256 parameter addresses, legacy aliases, write protection, transfer aborts,
-DDR-generated clocks, VIA word writes, undriven chip select, ADB status isolation,
-and reset during serial reads and writes (`RTCParameterRAMTests.swift`).
-
-For current larger-display launch instructions and recorded boot verification,
-see `EXPERIMENTAL_VIDEO.md`.
-
-## Historical foundation milestone (not current feature status)
-
-The sections below preserve an earlier development milestone. Its no-boot,
-no-storage-transfer, no-input and no-audio statements and 67-test count are
-historical, not a description of the current checkout. The old screenshot and
-source-retrieval claims below were not reverified during the RTC integration.
-
-
-## Build and test
-
-Requires Swift 6 and the M68K checkout alongside this directory.
+Run from this directory with the M68K checkout alongside it:
 
 ```sh
-swift build
-swift test
-swift run MacClassicProbe 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 100000
+swift build -c release
+swift test -c release
 ```
 
-The probe accepts a ROM path and optional positive instruction limit. It prints
-reset vectors, recent PCs on failure, registers, instruction count and CPU clocks.
-Exit codes: 0 = budget exhausted or STOP; 1 = execution diagnostic; 2 = input/load
-error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Git.
+Example using the local Classic ROM and prepared v3 SCSI image:
 
-## Implemented
+```sh
+swift run -c release MacClassicProbe 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 --disk IMG/macos755-classic-v3-scsi.img --display --resolution 1024x768
+```
 
-- Shared `MC68000` execution and external machine reset.
-- Fixed 4 MiB zero-initialized RAM, 512 KiB ROM, 24-bit address masking and
-  big-endian byte/word/long access.
-- Startup ROM overlay; low-memory writes expose RAM, reset restores overlay
-  without clearing RAM. Normal ROM mapping is read-only.
-- Explicit host errors for unimplemented addresses, rather than fake device data.
-- `$F00000–$FFFFEF` is treated as absent hardware: reads return 0, writes are
-  ignored. MAME's `macse_map` (used by `macclasc`) installs no device there and
-  its map comment calls the range "Open bus???". Returning 0 is an assumption,
-  not an electrical open-bus model. The autovector range `$FFFFF0–$FFFFFF` is
-  still undecoded and reports an error.
-- 6522 VIA at `$E80000–$EFFFFF` (`VIA6522.swift`): register select on A9–A12,
-  upper data lane (word reads return the register in both bytes, word writes use
-  the upper byte), ports with DDRs, IER/IFR, timer 1 one-shot and free-running,
-  timer 2 one-shot, CA1/CA2/CB1/CB2 edge flags, and reset via the RESET
-  instruction. It is ticked once per 10 CPU clocks, also while the CPU is
-  stopped, and its IRQ is presented to the CPU at level 1. Timing follows MAME
-  `6522via.cpp`: a timer flags N+2 ticks after its high-byte write.
-  Port input PA is `$81`; PB3 is driven by ADB status (initially high), while
-  RTC data still reads 0.
-  External CB1 serial shifting supports MSB-first input on rising edges, rotating
-  output on falling edges, and an SR interrupt every eight bits. SR accesses
-  restart the external bit count; IFR acknowledgement does not. The output latch
-  feeds the ADB transceiver. Disabled mode samples without an SR interrupt.
-  Not modelled: internal shift clocks, timer 2 PB6
-  pulse counting, PB7 timer output, CA2/CB2 handshake output modes, input latching
-  and VIA bus wait states. External shifting follows MAME `6522via.cpp`
-  `shift_in`, `shift_out`, `write_cb1` and SR read/write handlers.
-- NCR53C80 no-target register subset at `$580000–$5FFFFF`: A4–A6 register
-  selection, A9 pseudo-DMA aliases, upper-byte word transfers, reset and
-  interrupt acknowledgement. VIA PB6 output-low enables SCSI IRQ at CPU level 2,
-  ahead of VIA level 1. Input PB6 is treated as not enabling the gate.
-  Arbitration, target/test/block-DMA modes, DMA starts and pseudo-DMA accesses
-  report explicit unsupported-operation errors. No disk is attached and no
-  successful data transfer is simulated.
-- SWIM idle IWM-compatibility registers at `$D00000–$DFFFFF`: phase/drive
-  switches, Q6/Q7 register selection, mode writes and reset. A9–A12 select the
-  switch; word reads duplicate the byte and word writes use the lower byte,
-  with one device access per word. No floppy drives are attached: the sense
-  input is assumed high. Enhanced-mode unlock/exit, phase/setup registers, mode
-  set/clear, 16-byte parameter RAM with a shared wrapping cursor, read aliases,
-  empty-FIFO status and read-to-clear underrun errors are implemented.
-  Enhanced drive-enable/selection bits latch without supplying disk data.
-  IWM motor status and no-drive read polling are implemented, with immediate
-  shutdown in mode bit 2 or delayed shutdown after 2,097,152 CPU clocks.
-  Re-enabling cancels the delay; timing advances during instructions, STOP and IRQ entry.
-  Active IWM writes, enhanced action-bit transfers and FIFO writes still report
-  errors without mutation. No drive mechanics or disk data are modelled.
-  Reset clears all local state, including the error latch (a model policy).
-- Idle SCC8530 serial-controller registers: reads at `$900000–$9FFFFF` on the
-  upper lane, writes at `$B00000–$BFFFFF` on the lower word lane. A1 selects
-  channel B/A and A2 selects control/data. Includes the shared register pointer,
-  read aliases, vector/status registers, channel/hardware reset masks and explicit
-  errors for active receive/transmit, transfers, baud generation and loopback.
-  Ports are disconnected; CTS/DCD are assumed unasserted. No serial clocks,
-  incoming events or SCC interrupts are generated. Empty data reads return zero.
-- Cycle-driven vertical blanking on VIA CA1: 352 CPU clocks per scanline,
-  370 lines per frame (130,240 clocks), with the first 28 lines blanked.
-  CA1 is low during blanking, following MAME `mac128.cpp` raster constants,
-  `set_raw` and `vblank_w`. External reset assumes scanline zero and clears IFR;
-  CPU RESET preserves raster phase. Timing advances during STOP and interrupt
-  entry. Events are delivered at instruction boundaries; video rendering and
-  bus-contention timing are not implemented.
-- High-level empty-bus ADB transceiver (`ADBTransceiver.swift`), with PB5:PB4
-  selecting command/data/idle, CB1/CB2 serial transfers and PB3 status. Commands
-  and listen bytes complete through VIA shifting; an empty reply is `$FF` with
-  PB3 low. No keyboard, mouse, service requests or single-wire bus are modelled.
-  The empty-response convention follows mini vMac `src/ADBEMDEV.c`,
-  `ADB_DoNewState`; wiring follows MAME `mac128.cpp` SE/Classic handlers.
-  Delays are assumptions: 4,096 CPU clocks of turnaround plus 128 per bit,
-  with both CB1 edges delivered together per bit at instruction boundaries.
-  Undriven state pins are assumed pulled high. State changes replace an unfinished
-  transfer; idle and either reset cancel it. This is not PIC firmware emulation
-  or hardware-accurate timing. Transfers advance during STOP and interrupt entry.
-- Sixty-five synthetic tests independent of any copyrighted ROM.
+Supply your own ROM and disk image. The command assumes those local paths exist.
+The large positive instruction limit is a practical long-running budget, not an
+unlimited mode. The default limit is 100,000 (`Sources/MacClassicProbe/main.swift:59–65`).
 
-The initial memory-map/overlay policy follows the executable `ram_w_se` and
-`macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
-2026-11-27). That file also contains a comment describing a different overlay
-trigger (normal ROM access); hardware-accurate overlay decoding still needs
-validation. SCSI decoding and IRQ priority were checked against `macse_scsi_r/w`,
-`field_interrupts` and `mac_via_out_b_se`; pseudo-DMA aliases against
-`src/mame/apple/macscsi.cpp`. SWIM idle behavior was checked against
-`src/devices/machine/swim1.cpp` (`device_reset`, `read`, `iwm_control`,
-`iwm_mode_w`); bus lanes against `mac_iwm_r/w`. This cycle retrieved MAME's
-`swim1.cpp`: motor/status at 397–465 and half-clock conversion at 554–562;
-`mac128.cpp`: Classic inherits SWIM at C7M*2 (1328–1343). The resulting
-8,388,608 / 4 = 2,097,152 CPU-clock shutdown delay is a source-derived model,
-not hardware validation. Earlier retrieval claims without visible results
-are not verified provenance. Unsupported active operations
-are intentionally rejected rather than implementing MAME's transfer engine.
-SCC register selection, aliases
-and reset masks follow `src/devices/machine/z80scc.cpp`; SCC ranges and lanes
-follow `macse_map`, with channel/data selection from `dc_ab_r/w`. The current
-tests verify the implemented subset, not full hardware parity.
+Options (`Sources/MacClassicProbe/main.swift:24–82`):
 
-## Verified on 2026-11-27
+- `--disk path`: attach an image read-only as SCSI ID 0.
+- `--display`: open the AppKit frontend.
+- `--resolution 512x342|800x600|1024x768`: default 512×342, or an experimental
+  larger monochrome desktop. Experimental modes require the exact A49F9914 ROM
+  hash and patch an in-memory copy only (`Sources/MacClassicCore/ClassicVideoMode.swift:43–89`).
+- `--snapshot path.png`: save a PNG on an execution diagnostic, terminal STOP or
+  instruction-limit completion. Headless snapshots work too. Closing the display
+  window alone does not save a snapshot (`Sources/MacClassicProbe/main.swift:84–105`;
+  `Sources/MacClassicProbe/ClassicDisplay.swift:240–277`).
 
-`swift test` passed all sixty-five tests (debug and release). Motor regressions
-cover shutdown boundaries, re-enable, atomic rejection, bus lanes and advancement
-during instructions, STOP and interrupt entry. Six enhanced
-SWIM tests cover parameter wrap/rewind, aliases/masks, FIFO error acknowledgement,
-no-drive enable/selection, atomic rejection with enable set, bus lanes and resets. Seven ADB tests
-cover all 256 command bytes, completion boundaries, empty replies, listen data,
-clock chunking, cancellation, bus lanes/DDRs, STOP wakeup and both reset paths.
-Four raster and six VIA serial tests remain green.
-The supplied
-524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
-probe loaded PC `0040002A` and SSP `A49F9914`. Both debug and release probes
-pass the previous SWIM motor boundary at `$435A80` and halt on SCSI
-`arbitration` at PC `$0041A444` after 10,922,453 instructions and 137,132,896
-CPU clocks (20,000,000-instruction budget). Overlay is off, SR is `$2004`,
-VIA ACR `$0C`, IER `$07`, IFR `$00`. The emulator does not boot.
+Click the display to capture input; that first click is not sent to the guest.
+Escape releases input, and losing focus releases it too. Command-Q remains a host
+quit shortcut. Other supported keys and mouse motion are forwarded to ADB
+(`Sources/MacClassicProbe/ClassicDisplay.swift:45–139,187–190,256–267`).
 
-## Next work
+The window preserves its last frame after execution halts and reports the reason
+in its title. Audio startup is attempted automatically in display mode; failure
+is reported without preventing the window from running. Pacing runs one emulated
+raster frame per host timer tick, without a catch-up loop
+(`Sources/MacClassicProbe/ClassicDisplay.swift:207–253`).
 
-Implement SCSI arbitration/selection reached at `$41A444`, then disk-target
-transfers and image integration. Framebuffer rendering can proceed independently.
-One-second interrupts on CA2, RTC and actual ADB keyboard/mouse devices
-are still missing.
-SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
-`IMG/macos755.img` is present but is not loaded, modified or committed by this
-stage. Booting it requires storage support and the remaining machine devices.
-Video, audio, storage images, input, real-time pacing and a macOS window are not
-implemented. Address-map mirrors and bus timing also require hardware validation.
-Do not put any of these Macintosh devices in the shared M68K package.
+Headless exit codes are 0 for normal completion/STOP, 1 for an execution diagnostic,
+and 2 for argument/load/snapshot errors. Display mode returns 0 when its run loop
+returns; this does not certify guest boot success (`Sources/MacClassicProbe/main.swift:59–105`).
+
+## Implemented scope and limits
+
+- **Memory:** 4 MiB RAM, 512 KiB ROM, 24-bit bus addresses, big-endian access,
+  and a startup ROM overlay released by low-memory writes. Reset restores the
+  overlay without erasing RAM. Absent high-memory reads return an assumed zero,
+  not an electrical open-bus model (`Sources/MacClassicCore/MacintoshBus.swift:17–20,100–132,135–175,229–237`).
+- **Display:** default 512×342 packed monochrome framebuffer; PA6 selects the RAM
+  bank, and video reads bypass the CPU overlay. Larger modes use a separate video
+  aperture (`Sources/MacClassicCore/MacintoshBus.swift:47–75,92–110`). See
+  `EXPERIMENTAL_VIDEO.md` for patch details and previously recorded boot/corner checks.
+- **Timing and sound:** VIA clocking, CA1 vertical blanking, a CA2 1 Hz square wave,
+  device advancement during STOP, and scanline-sampled mono audio. The CA2 signal
+  is separate from the stored RTC seconds value. Sound is a PCM approximation,
+  not an analog circuit simulation (`Sources/MacClassicCore/MacintoshClassic.swift:4–47,75–125`;
+  `Sources/MacClassicCore/MacintoshBus.swift:77–89`).
+- **Storage:** read-only SCSI image attachment and READ(6)/READ(10) disk commands;
+  writes and formatting return write-protection errors. Guest disk changes are
+  not persisted (`Sources/MacClassicProbe/main.swift:74–77`;
+  `Sources/MacClassicCore/SCSIDisk.swift:17–20,69–95`).
+- **VIA:** ports, timers, interrupt flags and external serial shifting. Internal
+  shift clocks, timer 2 pulse counting, PB7 timer output, handshake output modes
+  and input latches remain unmodelled (`Sources/MacClassicCore/VIA6522.swift:1–10`).
+- **Floppy:** idle SWIM register state and motor shutdown delay, without attached
+  drives or disk transfers (`Sources/MacClassicCore/SWIM.swift:1–25,68–104`).
+
+### RTC/PRAM
+
+There are 256 session-local parameter bytes with legacy/extended serial addressing
+and write protection. VIA PB0 carries data, PB1 clock, and PB2 active-low select;
+ORB and DDRB writes update effective pin levels. Undriven controls are assumed high.
+Reset cancels a transfer and clears serial output while retaining parameter bytes,
+stored seconds and protection (`Sources/MacClassicCore/RTCParameterRAM.swift:5–87`;
+`Sources/MacClassicCore/MacintoshBus.swift:36–43,166–172,229–237`).
+
+The seconds register starts at zero and can be read/written, but does not tick.
+Host-time synchronization and PRAM persistence across launches remain unfinished.
+This is a serial PRAM subset, not a complete real-time clock
+(`Sources/MacClassicCore/RTCParameterRAM.swift:5–23,54–82`).
+
+## Verification
+
+The release suite passed 99 tests with local-ROM tests enabled during this
+documentation update. To include those tests:
+
+```sh
+MACCLASSIC_TEST_ROM="$PWD/ROM/1990-10 - A49F9914 - Mac Classic.rom" swift test -c release
+```
+
+Existing framebuffer tests cover bit order, row boundaries, bank selection, reset
+and overlay independence (`Tests/MacClassicCoreTests/FramebufferTests.swift:4–39`).
+RTC tests cover parameter addressing, protection, DDR-driven clocks, idle ADB status
+and interrupted transfers (`Tests/MacClassicCoreTests/RTCParameterRAMTests.swift:48–135`).
+These are existing implementation tests, not new features added by this documentation change.
+No new GUI boot, screenshot, accessibility or listening verification was performed.
+Interactive larger-mode dragging/scrolling, cursor restoration, host input scaling
+and audio listening remain acceptance checks as recorded in `EXPERIMENTAL_VIDEO.md`.
+
+## Source-reference provenance
+
+Historical implementation notes name MAME's `src/mame/apple/mac128.cpp`,
+`macscsi.cpp`, `macrtc.cpp`, and `src/devices/machine/6522via.cpp`, `swim1.cpp`,
+`z80scc.cpp`, plus Mini vMac's `ADBEMDEV.c`, `SCRNHACK.h` and `ROMEMDEV.c`.
+These names preserve reference provenance, not a reproducible source comparison:
+the old notes did not record upstream revisions. This update makes no claim of
+fresh external-source retrieval or hardware parity. Obsolete cycle-relative line
+citations and temporary screenshot claims have been removed from this README;
+older milestone text remains available in Git history.
