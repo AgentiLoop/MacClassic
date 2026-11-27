@@ -16,6 +16,10 @@ public struct MacintoshClassic {
     public private(set) var executedInstructions: UInt64 = 0
     private var viaClockRemainder = 0
     private var frameClocks = 0
+    /// RTC clock output is a 1 Hz square wave at the 7.8336 MHz CPU rate.
+    public static let clocksPerRTCHalfSecond = 3_916_800
+    private var rtcClocks = 0
+    private var rtcClockHigh = true
     public var isVerticalBlank: Bool { frameClocks < Self.verticalBlankClocks }
 
     public init(rom: [UInt8]) throws {
@@ -29,6 +33,9 @@ public struct MacintoshClassic {
         // Choose scanline zero on external reset; establish CA1 before clearing IFR.
         frameClocks = 0
         bus.via.setLine(.ca1, high: false)
+        rtcClocks = 0
+        rtcClockHigh = true
+        bus.via.setLine(.ca2, high: rtcClockHigh)
         bus.resetDevices()
         cpu = MC68000()
         try cpu.reset(memory: &bus)
@@ -63,9 +70,16 @@ public struct MacintoshClassic {
         elapsedClocks += UInt64(clocks)
         bus.advanceADB(clocks)
         bus.swim.advance(clocks)
+        bus.scc.advance(clocks)
         viaClockRemainder += clocks
         bus.via.tick(count: viaClockRemainder / Self.clocksPerVIATick)
         viaClockRemainder %= Self.clocksPerVIATick
+        rtcClocks += clocks
+        while rtcClocks >= Self.clocksPerRTCHalfSecond {
+            rtcClocks -= Self.clocksPerRTCHalfSecond
+            rtcClockHigh.toggle()
+            bus.via.setLine(.ca2, high: rtcClockHigh)
+        }
         var remaining = clocks
         while remaining > 0 {
             let boundary = isVerticalBlank ? Self.verticalBlankClocks : Self.clocksPerFrame
