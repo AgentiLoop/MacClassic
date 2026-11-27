@@ -42,28 +42,41 @@ error. Exit 0 does not mean the guest booted. No ROM is bundled or tracked in Gi
   Port inputs are PA `$81`, PB `$08` (MAME's SE/Classic handlers; RTC data reads 0).
   Not modelled: shift-register shifting (ADB), timer 2 PB6 pulse counting, PB7
   timer output, CA2/CB2 output modes, input latching, VIA bus wait states.
-- Seventeen synthetic tests independent of any copyrighted ROM.
+- NCR53C80 no-target register subset at `$580000–$5FFFFF`: A4–A6 register
+  selection, A9 pseudo-DMA aliases, upper-byte word transfers, reset and
+  interrupt acknowledgement. VIA PB6 output-low enables SCSI IRQ at CPU level 2,
+  ahead of VIA level 1. Input PB6 is treated as not enabling the gate.
+  Arbitration, target/test/block-DMA modes, DMA starts and pseudo-DMA accesses
+  report explicit unsupported-operation errors. No disk is attached and no
+  successful data transfer is simulated.
+- Twenty-three synthetic tests independent of any copyrighted ROM.
 
 The initial memory-map/overlay policy follows the executable `ram_w_se` and
 `macse_map` implementation in MAME's `src/mame/apple/mac128.cpp` (reviewed
 2026-11-27). That file also contains a comment describing a different overlay
 trigger (normal ROM access); hardware-accurate overlay decoding still needs
-validation. The current tests verify the implemented policy, not hardware parity.
+validation. SCSI decoding and IRQ priority were checked against `macse_scsi_r/w`,
+`field_interrupts` and `mac_via_out_b_se`; pseudo-DMA aliases against
+`src/mame/apple/macscsi.cpp`. The current tests verify the implemented policy,
+not full hardware parity.
 
 ## Verified on 2026-11-27
 
-`swift test` passed all seventeen tests (debug and release). The supplied
+`swift test` passed all twenty-three tests (debug and release). The supplied
 524288-byte ROM has SHA-1 `ccd10904ddc0fb6a1d216b2e9effd5ec6cf5a83d`. The
-probe loaded PC `0040002A` and SSP `A49F9914`. With the VIA in place it runs
-524,322 instructions (4,456,798 CPU clocks) and halts at PC `00401C7A` on a
-read of `$5FEF10`, in the SCSI range `$580000–$5FFFFF` of MAME's `macse_map`.
+probe loaded PC `0040002A` and SSP `A49F9914`. With SCSI decoding it passes the
+previous read at `$5FEF10`, runs 524,326 instructions (4,456,844 CPU clocks),
+and halts at PC `00401C8C` on an unmapped read of `$DFFEFF`.
 The overlay is still on at that point. This is an expected diagnostic for
 missing hardware, not a successful boot.
 
 ## Next work
 
-SCSI (NCR 53C80 at `$580000`; next access: read at `$5FEF10`), then the VBL and
-one-second interrupts on CA1/CA2, RTC, ADB, SCC, SWIM floppy.
+Investigate the floppy-controller read at `$DFFEFF`, then implement the missing
+VBL and one-second interrupts on CA1/CA2, RTC, ADB and SCC.
+SCSI arbitration, transfers and disk targets remain unimplemented. The supplied
+`IMG/macos755.img` is present but is not loaded, modified or committed by this
+stage. Booting it requires storage support and the remaining machine devices.
 Video, audio, storage images, input, real-time pacing and a macOS window are not
 implemented. Address-map mirrors and bus timing also require hardware validation.
 Do not put any of these Macintosh devices in the shared M68K package.
