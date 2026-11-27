@@ -23,6 +23,7 @@ public struct MacintoshBus: M68KBus {
     public static let sccReadRange: Range<UInt32> = 0x900000..<0xA00000
     public static let sccWriteRange: Range<UInt32> = 0xB00000..<0xC00000
     public var scc = SCC8530()
+    public private(set) var adb = ADBTransceiver()
     /// PB6 gates SCSI IRQ active-low; an input DDR bit is not driven low.
     public var scsiInterruptEnabled: Bool {
         via.directionB & 0x40 != 0 && via.outputB & 0x40 == 0
@@ -90,7 +91,14 @@ public struct MacintoshBus: M68KBus {
             try swim.write(value, to: UInt8((address >> 9) & 15))
         case Self.viaRange:
             // The 68000 puts a byte on both data lanes, so either address reaches the VIA.
-            via.write(value, to: Self.viaRegister(address))
+            let register = Self.viaRegister(address)
+            via.write(value, to: register)
+            if register == .orb || register == .ddrb {
+                // Undriven state pins are assumed pulled high (idle after reset).
+                let pins = via.outputB | ~via.directionB
+                adb.select((pins >> 4) & 3)
+                adb.driveStatus(via: &via)
+            }
         case Self.absentHighMemory:
             break // No device: writes have no effect.
         default:
@@ -141,8 +149,14 @@ public struct MacintoshBus: M68KBus {
         try writeWord(UInt16(truncatingIfNeeded: value), at: address &+ 2)
     }
 
+    /// Advance the ADB transceiver in CPU clocks, including while the CPU is stopped.
+    public mutating func advanceADB(_ clocks: Int) {
+        adb.advance(clocks, via: &via)
+    }
+
     public mutating func resetDevices() {
         overlayEnabled = true
+        adb.reset(via: &via)
         via.reset()
         scsi.reset()
         swim.reset()
