@@ -80,3 +80,56 @@ private struct PRAMHost {
     try host.write([0x41, 0x34])
     #expect(try host.read([0xC1]) == 0x34)
 }
+@Test func pramDDRClockEdgesAndPortIsolation() throws {
+    var host = PRAMHost()
+    try host.begin()
+    // Hold ORB clock low; changing DDRB drives or releases the clock pin.
+    // Word writes must use the upper byte, including at a mirrored VIA address.
+    for byte: UInt8 in [0x41, 0xA5] {
+        for bit in (0..<8).reversed() {
+            try host.bus.writeWord(0x0500, at: host.direction)
+            try host.bus.writeWord(UInt16((byte >> bit) & 1) << 8, at: host.port)
+            try host.bus.writeWord(0x0700, at: host.direction)
+        }
+    }
+    try host.bus.writeByte(7, at: host.port)
+    #expect(try host.read([0xC1]) == 0xA5)
+    #expect(host.bus.via.inputB & 0x08 == 0x08)
+    #expect(host.bus.via.directionB & 0xF8 == 0)
+
+    // With CE undriven, ORB transitions must not start an RTC transfer.
+    try host.bus.writeByte(3, at: host.direction)
+    try host.send(0x41)
+    try host.send(0x00)
+    #expect(try host.read([0xC1]) == 0xA5)
+}
+
+@Test func pramResetAbortsTransferAndPreservesProtection() throws {
+    var host = PRAMHost()
+    try host.write([0x41, 0xFF])
+    try host.begin()
+    try host.send(0xC1)
+    try host.bus.writeByte(6, at: host.direction)
+    try host.bus.writeByte(2, at: host.port)
+    try host.bus.writeByte(0, at: host.port)
+    #expect(try host.bus.readByte(at: host.port) & 1 == 1)
+    host.bus.resetDevices()
+    #expect(try host.bus.readByte(at: host.port) & 1 == 0)
+    #expect(try host.read([0xC1]) == 0xFF)
+
+    try host.begin()
+    try host.send(0x41)
+    for _ in 0..<4 {
+        try host.bus.writeByte(2, at: host.port)
+        try host.bus.writeByte(0, at: host.port)
+    }
+    host.bus.resetDevices()
+    #expect(try host.read([0xC1]) == 0xFF)
+    try host.write([0x35, 0x80])
+    host.bus.resetDevices()
+    try host.write([0x41, 0])
+    #expect(try host.read([0xC1]) == 0xFF)
+    try host.write([0x35, 0])
+    try host.write([0x41, 0x12])
+    #expect(try host.read([0xC1]) == 0x12)
+}
