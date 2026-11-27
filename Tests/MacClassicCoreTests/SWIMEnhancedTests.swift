@@ -53,23 +53,46 @@ private func enhancedSWIM() throws -> SWIM {
     }
 }
 
+@Test func swimEnhancedNoDriveEnableAndSelection() throws {
+    for selection: UInt8 in [0, 2, 4, 6] {
+        var swim = try enhancedSWIM()
+        try swim.write(0xAA, to: 3)
+        try swim.write(selection | 0x20, to: 7)
+        try swim.write(0x80, to: 7)
+        #expect(try swim.read(14) == 0xE0 | selection)
+        #expect(try swim.read(3) == 0) // Enable does not rewind parameters.
+        #expect(try swim.read(7) == 0x0C)
+        #expect(try swim.read(0) == 0xFF) // No selected drive supplies data.
+        #expect(try swim.read(7) == 0x2C)
+        #expect(try swim.read(2) == 4)
+        try swim.write(0x80, to: 6)
+        #expect(try swim.read(6) == 0x60 | selection)
+        #expect(try swim.read(3) == 0xAA) // Mode clear still rewinds.
+        try swim.write(0x90, to: 7)
+        #expect(try swim.read(7) == 0xCC) // Empty write FIFO, no data transfer.
+        try swim.write(0x86, to: 6)
+        #expect(try swim.read(6) == 0x70)
+        swim.reset()
+        #expect(swim == SWIM())
+    }
+}
+
 @Test func swimEnhancedUnsupportedOperationsAreAtomic() throws {
-    var swim = try enhancedSWIM()
-    try swim.write(0xAA, to: 3)
-    let before = swim
-    for value: UInt8 in [0x80, 0xFF] {
-        #expect(throws: SWIM.UnsupportedOperation.motorActivation) { try swim.write(value, to: 7) }
-        #expect(swim == before)
+    for enabled: UInt8 in [0, 0x80, 0x86] {
+        var swim = try enhancedSWIM()
+        try swim.write(enabled, to: 7)
+        try swim.write(0xAA, to: 3)
+        let before = swim
+        for value: UInt8 in [0x08, 0x18, 0x3F, 0x88, 0xFF] {
+            #expect(throws: SWIM.UnsupportedOperation.activeTransfer) { try swim.write(value, to: 7) }
+            #expect(swim == before)
+        }
+        for register: UInt8 in 0...2 {
+            #expect(throws: SWIM.UnsupportedOperation.fifoWrite) { try swim.write(0xAA, to: register) }
+            #expect(swim == before)
+        }
+        #expect(try swim.read(3) == 0) // Rejected writes preserve the parameter cursor.
     }
-    for value: UInt8 in [0x08, 0x18, 0x3F] {
-        #expect(throws: SWIM.UnsupportedOperation.activeTransfer) { try swim.write(value, to: 7) }
-        #expect(swim == before)
-    }
-    for register: UInt8 in 0...2 {
-        #expect(throws: SWIM.UnsupportedOperation.fifoWrite) { try swim.write(0xAA, to: register) }
-        #expect(swim == before)
-    }
-    #expect(try swim.read(3) == 0) // Rejected writes preserve the parameter cursor.
 }
 
 @Test func swimEnhancedBusLanesAndResetPaths() throws {
