@@ -157,6 +157,5 @@ the old notes did not record upstream revisions. The earlier documentation updat
 made no claim of fresh external-source retrieval or hardware parity. Obsolete
 cycle-relative line citations and temporary screenshot claims were removed;
 older milestone text remains available in Git history.
-The writable-disk update checked WRITE(6)/(10) transfer-length conventions against
-T10 proposal 08-044r0, page 11 (WRITE(6), including its WRITE(10) note);
-this is not full SCSI conformance.
+The writable-disk tests verify the implemented transfer-length conventions;
+full SCSI conformance and hardware validation are not claimed.
