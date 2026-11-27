@@ -9,12 +9,16 @@ public enum MacintoshBusError: Error, Equatable {
 
 /// Initial 4 MiB Macintosh Classic bus. Unimplemented devices stop execution with
 /// a host diagnostic rather than returning invented register values.
+/// Historical references: MAME src/mame/apple/mac128.cpp (macse_map, ram_w_se,
+/// mac_via_r, macse_scsi_r/w, dc_ab_r/w) and macscsi.cpp pseudo-DMA wrappers.
+/// These reference names preserve implementation provenance, not a pinned source
+/// comparison or hardware validation; no source revision is recorded.
 public struct MacintoshBus: M68KBus {
     public static let romSize = 512 * 1024
     public static let ramSize = 4 * 1024 * 1024
     /// Below the 68000 autovector range at $FFFFF0, which stays undecoded here.
     public static let absentHighMemory: Range<UInt32> = 0xF00000..<0xFFFFF0
-    /// MAME macse_map: the 6522 VIA at $E80000–$EFFFFF.
+    /// The 6522 VIA at $E80000–$EFFFFF.
     public static let viaRange: Range<UInt32> = 0xE80000..<0xF00000
     public static let scsiRange: Range<UInt32> = 0x580000..<0x600000
     public var scsi = NCR53C80()
@@ -120,8 +124,7 @@ public struct MacintoshBus: M68KBus {
         case Self.viaRange:
             return via.read(Self.viaRegister(address))
         case Self.absentHighMemory:
-            // MAME macse_map (used by macclasc) installs nothing here; its memory
-            // map comment calls it "Open bus???". Reads return 0 as an assumed
+            // Nothing is mapped here. Reads return 0 as an assumed
             // deterministic value, not an electrical open-bus model.
             return 0
         default:
@@ -176,7 +179,7 @@ public struct MacintoshBus: M68KBus {
     }
 
     /// The VIA sits on D8–D15 and is accessed once per bus cycle: a word read returns
-    /// the register in both bytes (as MAME mac_via_r does), a word write uses the upper byte.
+    /// the register in both bytes, a word write uses the upper byte.
     public mutating func readWord(at address: UInt32) throws -> UInt16 {
         if Self.sccReadRange.contains(address & 0x00FF_FFFF) {
             return UInt16(readSCC(at: address)) << 8
@@ -234,7 +237,7 @@ public struct MacintoshBus: M68KBus {
         scc.reset()
     }
 
-    // MAME dc_ab_r/w: A1 selects A/B, A2 selects data/control.
+    // A1 selects A/B, A2 selects data/control.
     private mutating func readSCC(at address: UInt32) -> UInt8 {
         let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
         return address & 4 == 0 ? scc.readControl(channel: channel) : scc.readData(channel: channel)
@@ -249,7 +252,7 @@ public struct MacintoshBus: M68KBus {
         }
     }
 
-    // MAME macse_scsi_r/w and macscsi wrappers: A4–A6 select the register;
+    // A4–A6 select the register;
     // A9 selects pseudo-DMA for input-data reads/output-data writes only.
     // Reads occupy D8–D15; byte writes are smeared across both data lanes.
     private mutating func readSCSI(at address: UInt32) throws -> UInt8 {
@@ -268,7 +271,7 @@ public struct MacintoshBus: M68KBus {
         try scsi.write(value, to: register)
     }
 
-    /// Register select is A9–A12 (MAME mac_via_r: word offset >> 8), so the ROM's
+    /// Register select is A9–A12 (word offset >> 8), so the ROM's
     /// vBase $EFE1FE with a $200 register stride reaches all sixteen registers.
     static func viaRegister(_ address: UInt32) -> VIA6522.Register {
         VIA6522.Register(rawValue: Int((address >> 9) & 0x0F))!
