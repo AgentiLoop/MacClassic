@@ -1,8 +1,36 @@
 # MacClassic
 
-An initial Macintosh Classic emulator core in Swift, using the sibling `../M68K`
-package for the processor. Macintosh-specific memory and machine code stays here.
-This is a ROM-execution foundation, **not a booting Macintosh yet**.
+A Macintosh Classic emulator in Swift, using the sibling `../M68K` package for
+processor code. Macintosh-specific memory and devices stay in this repository.
+
+## RTC/PRAM integration
+
+`Sources/MacClassicCore/RTCParameterRAM.swift` implements 256 session-local
+parameter bytes, legacy and extended serial addressing, and write protection.
+`MacintoshBus.swift` connects PB0 data, PB1 clock and PB2 active-low chip select.
+ORB and DDRB writes both update the effective pins; undriven pins are assumed high.
+Reset cancels an incomplete transfer and clears serial output, but preserves the
+parameter bytes, stored seconds and write-protection setting.
+
+The seconds register starts at zero and can be read/written, but does not tick.
+There is no host-clock synchronization or PRAM persistence across launches.
+This is a serial PRAM subset, not a complete real-time clock.
+
+Release tests with the local ROM enabled pass: 99 tests. RTC regressions exercise
+all 256 parameter addresses, legacy aliases, write protection, transfer aborts,
+DDR-generated clocks, VIA word writes, undriven chip select, ADB status isolation,
+and reset during serial reads and writes (`RTCParameterRAMTests.swift`).
+
+For current larger-display launch instructions and recorded boot verification,
+see `EXPERIMENTAL_VIDEO.md`.
+
+## Historical foundation milestone (not current feature status)
+
+The sections below preserve an earlier development milestone. Its no-boot,
+no-storage-transfer, no-input and no-audio statements and 67-test count are
+historical, not a description of the current checkout. The old screenshot and
+source-retrieval claims below were not reverified during the RTC integration.
+
 
 ## Build and test
 
