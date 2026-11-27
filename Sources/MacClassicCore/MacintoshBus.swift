@@ -60,6 +60,21 @@ public struct MacintoshBus: M68KBus {
         }
     }
 
+    /// Classic/SE sound DMA always uses the main buffer; PA3 is SCC sync, not a bank select.
+    /// The high byte of each of 370 words feeds PWM once per scanline (MAME mac128.cpp).
+    /// Return its mean duty cycle, with PA0–2 resistor-weighted gain. PB7 is active-low enable.
+    /// This is PCM approximation, not a simulation of the analog output filters.
+    public func soundLevel(scanline: Int) -> Float {
+        precondition((0..<370).contains(scanline))
+        guard via.directionB & 0x80 != 0, via.outputB & 0x80 == 0 else { return 0 }
+        let sample = ram[Self.ramSize - 0x300 + scanline * 2]
+        let volume = via.outputA & via.directionA & 7
+        let conductance: Float = 1 / 470 + (volume & 1 != 0 ? 1 / 470 : 0)
+            + (volume & 2 != 0 ? 1 / 150 : 0) + (volume & 4 != 0 ? 1 / 68 : 0)
+        let maximum: Float = 2 / 470 + 1 / 150 + 1 / 68
+        return (Float(sample) + 97) / 352 * conductance / maximum
+    }
+
     public init(rom: [UInt8]) throws {
         guard rom.count == Self.romSize else { throw MacintoshBusError.invalidROMSize(rom.count) }
         self.rom = rom
