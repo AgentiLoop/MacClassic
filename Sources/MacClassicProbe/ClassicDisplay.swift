@@ -5,8 +5,8 @@ import MacClassicCore
 func screenImage(_ bus: MacintoshBus) -> CGImage {
     let data = Data(bus.screenPixels()) as CFData
     let provider = CGDataProvider(data: data)!
-    return CGImage(width: MacintoshBus.screenWidth, height: MacintoshBus.screenHeight,
-                   bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: MacintoshBus.screenWidth,
+    return CGImage(width: bus.displayWidth, height: bus.displayHeight,
+                   bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: bus.displayWidth,
                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
 }
@@ -20,6 +20,7 @@ func saveScreen(_ bus: MacintoshBus, to path: String) throws {
 @MainActor
 private final class ScreenView: NSView {
     var image: NSImage?
+    private var guestSize = NSSize(width: 512, height: 342)
     var onKey: ((UInt8, Bool) -> Void)?
     var onMouse: ((Int, Int, Bool) -> Void)?
     var onRelease: (() -> Void)?
@@ -100,8 +101,8 @@ private final class ScreenView: NSView {
 
     private func moveMouse(_ event: NSEvent) {
         guard !inputReleased, bounds.width > 0, bounds.height > 0 else { return }
-        remainder.x += event.deltaX * 512 / bounds.width
-        remainder.y += event.deltaY * 342 / bounds.height
+        remainder.x += event.deltaX * guestSize.width / bounds.width
+        remainder.y += event.deltaY * guestSize.height / bounds.height
         let dx = Int(remainder.x), dy = Int(remainder.y)
         remainder.x -= CGFloat(dx)
         remainder.y -= CGFloat(dy)
@@ -147,7 +148,8 @@ private final class ScreenView: NSView {
     }
 
     func refresh(_ bus: MacintoshBus) {
-        image = NSImage(cgImage: screenImage(bus), size: NSSize(width: 512, height: 342))
+        guestSize = NSSize(width: bus.displayWidth, height: bus.displayHeight)
+        image = NSImage(cgImage: screenImage(bus), size: guestSize)
         needsDisplay = true
     }
 }
@@ -189,8 +191,13 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
         window.acceptsMouseMovedEvents = true
         window.contentView = screen
         window.makeFirstResponder(screen)
-        window.contentAspectRatio = NSSize(width: 512, height: 342)
-        window.contentMinSize = NSSize(width: 512, height: 342)
+        let size = NSSize(width: machine.bus.displayWidth, height: machine.bus.displayHeight)
+        window.contentAspectRatio = size
+        window.contentMinSize = size
+        if machine.bus.videoMode != .classic {
+            window.setContentSize(size)
+            window.title = "MacClassic — experimental 800×600 monochrome"
+        }
         window.isReleasedWhenClosed = false
         window.delegate = self
         screen.refresh(machine.bus)
