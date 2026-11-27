@@ -1,6 +1,7 @@
-/// Idle SWIM IWM/ISM registers, with no attached floppy drives.
-/// Register semantics follow MAME src/devices/machine/swim1.cpp
-/// (read/write, ism_read/write, iwm_control). No disk timing or transfers.
+/// Idle SWIM IWM/ISM registers, with no attached floppy drives or disk transfers.
+/// Models register state and motor shutdown delay, not disk rotation or flux timing.
+/// Historical reference: MAME src/devices/machine/swim1.cpp (read/write,
+/// ism_read/write, iwm_control); no source revision is recorded.
 public struct SWIM: Equatable, Sendable {
     public enum UnsupportedOperation: Error, Equatable {
         case activeTransfer
@@ -14,7 +15,7 @@ public struct SWIM: Equatable, Sendable {
     public private(set) var setup: UInt8 = 0
     public var isEnhanced: Bool { enhancedMode & 0x40 != 0 }
     public private(set) var motorActive = false
-    // MAME: 8,388,608 SWIM half-clocks; Classic SWIM runs at twice CPU clock.
+    // 8,388,608 SWIM half-clocks; Classic SWIM runs at twice CPU clock.
     public static let motorOffDelayClocks = 2_097_152
     private var motorOffClocks = 0
 
