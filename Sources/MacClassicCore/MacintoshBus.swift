@@ -18,6 +18,8 @@ public struct MacintoshBus: M68KBus {
     public static let viaRange: Range<UInt32> = 0xE80000..<0xF00000
     public static let scsiRange: Range<UInt32> = 0x580000..<0x600000
     public var scsi = NCR53C80()
+    public static let floppyRange: Range<UInt32> = 0xD00000..<0xE00000
+    public var swim = SWIM()
     /// PB6 gates SCSI IRQ active-low; an input DDR bit is not driven low.
     public var scsiInterruptEnabled: Bool {
         via.directionB & 0x40 != 0 && via.outputB & 0x40 == 0
@@ -50,6 +52,8 @@ public struct MacintoshBus: M68KBus {
         case Self.scsiRange:
             let value = try readSCSI(at: address)
             return address & 1 == 0 ? value : 0
+        case Self.floppyRange:
+            return try swim.read(UInt8((address >> 9) & 15))
         case Self.viaRange:
             return via.read(Self.viaRegister(address))
         case Self.absentHighMemory:
@@ -74,6 +78,8 @@ public struct MacintoshBus: M68KBus {
             break // ROM is read-only.
         case Self.scsiRange:
             try writeSCSI(value, at: address)
+        case Self.floppyRange:
+            try swim.write(value, to: UInt8((address >> 9) & 15))
         case Self.viaRange:
             // The 68000 puts a byte on both data lanes, so either address reaches the VIA.
             via.write(value, to: Self.viaRegister(address))
@@ -90,7 +96,7 @@ public struct MacintoshBus: M68KBus {
         if Self.scsiRange.contains(address & 0x00FF_FFFF) {
             return UInt16(try readSCSI(at: address & 0x00FF_FFFF)) << 8
         }
-        if Self.viaRange.contains(address & 0x00FF_FFFF) {
+        if Self.viaRange.contains(address & 0x00FF_FFFF) || Self.floppyRange.contains(address & 0x00FF_FFFF) {
             let value = UInt16(try readByte(at: address))
             return value << 8 | value
         }
@@ -104,6 +110,10 @@ public struct MacintoshBus: M68KBus {
     public mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
         if Self.scsiRange.contains(address & 0x00FF_FFFF) {
             return try writeSCSI(UInt8(value >> 8), at: address & 0x00FF_FFFF)
+        }
+        if Self.floppyRange.contains(address & 0x00FF_FFFF) {
+            // mac_iwm_w selects the lower lane for word writes.
+            return try writeByte(UInt8(truncatingIfNeeded: value), at: address)
         }
         if Self.viaRange.contains(address & 0x00FF_FFFF) {
             return try writeByte(UInt8(value >> 8), at: address)
@@ -121,6 +131,7 @@ public struct MacintoshBus: M68KBus {
         overlayEnabled = true
         via.reset()
         scsi.reset()
+        swim.reset()
     }
 
     // MAME macse_scsi_r/w and macscsi wrappers: A4–A6 select the register;
