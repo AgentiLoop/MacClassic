@@ -1,11 +1,11 @@
-/// 6522 Versatile Interface Adapter, clocked by `tick()` once per E clock (on the
-/// Macintosh Classic, one tick per 10 CPU clocks). Register behaviour follows MAME
-/// `src/devices/machine/6522via.cpp`: timers count latch … 1, 0, $FFFF and raise their
-/// flag on reaching $FFFF, N+2 ticks after the high-byte write; timer 1 then reloads
-/// from its latch (in one-shot mode too, without a further interrupt).
-///
-/// External CB1 shifting follows MAME's shift_in/shift_out and write_cb1: input
-/// on rising edges, output on falling edges, with an IRQ every eight bits.
+/// 6522 Versatile Interface Adapter, clocked once per E clock by `tick()`.
+/// On the Macintosh Classic, one E clock is ten CPU clocks. Timers decrement
+/// through zero to $FFFF and flag underflow N+2 ticks after a high-byte write.
+/// Timer 1 reloads its latch in one-shot mode too, without another interrupt.
+/// External CB1 shifting samples input on rising edges and shifts output on
+/// falling edges, raising a shift interrupt after eight bits in enabled modes.
+/// Historical implementation reference: MAME src/devices/machine/6522via.cpp
+/// (timer handlers, shift_in/shift_out, write_cb1); no source revision is recorded.
 /// Not modelled yet: internally clocked shifting, timer 2 pulse counting on PB6,
 /// PB7 output from timer 1, CA2/CB2 handshake output modes and port input latches.
 public struct VIA6522: Equatable, Sendable {
