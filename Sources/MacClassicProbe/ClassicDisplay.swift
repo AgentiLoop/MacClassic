@@ -196,7 +196,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
         window.contentMinSize = size
         if machine.bus.videoMode != .classic {
             window.setContentSize(size)
-            window.title = "MacClassic — experimental 800×600 monochrome"
+            window.title = "MacClassic — experimental \(machine.bus.displayWidth)×\(machine.bus.displayHeight) monochrome"
         }
         window.isReleasedWhenClosed = false
         window.delegate = self
