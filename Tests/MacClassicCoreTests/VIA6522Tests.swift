@@ -1,8 +1,6 @@
 import Testing
 import MacClassicCore
 
-private typealias R = VIA6522.Register
-
 @Test func timer1OneShotFlagsAfterNPlusTwoTicksAndReloads() {
     var via = VIA6522()
     via.write(0x03, to: .t1cl)
