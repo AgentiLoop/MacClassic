@@ -23,6 +23,7 @@ private final class ScreenView: NSView {
     var onMouse: ((Int, Int, Bool) -> Void)?
     var onRelease: (() -> Void)?
     private var tracking: NSTrackingArea?
+    private var hostCursorHidden = false
     private var mouseDown = false
     private var remainder = NSPoint.zero
     private var modifiers: NSEvent.ModifierFlags = []
@@ -33,11 +34,32 @@ private final class ScreenView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow,
-                                  .inVisibleRect], owner: self, userInfo: nil)
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited,
+                                  .activeInKeyWindow, .inVisibleRect, .enabledDuringMouseDrag],
+                                  owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
+        updateHostCursor()
     }
+
+    private func setHostCursorHidden(_ hidden: Bool) {
+        guard hostCursorHidden != hidden else { return }
+        hostCursorHidden = hidden
+        if hidden { NSCursor.hide() } else { NSCursor.unhide() }
+    }
+
+    func updateHostCursor() {
+        guard let window, window.isKeyWindow else {
+            setHostCursorHidden(false)
+            return
+        }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        setHostCursorHidden(visibleRect.contains(point))
+    }
+
+    override func mouseEntered(with event: NSEvent) { updateHostCursor() }
+    override func mouseExited(with event: NSEvent) { setHostCursorHidden(false) }
+
 
     private func guestKey(_ code: UInt16) -> UInt8? {
         // Handler-1 ADB keyboards use the original compact keyboard arrow codes.
@@ -77,6 +99,7 @@ private final class ScreenView: NSView {
     }
 
     private func moveMouse(_ event: NSEvent) {
+        updateHostCursor()
         guard bounds.width > 0, bounds.height > 0 else { return }
         remainder.x += event.deltaX * 512 / bounds.width
         remainder.y += event.deltaY * 342 / bounds.height
@@ -99,6 +122,7 @@ private final class ScreenView: NSView {
     }
 
     func releaseInput() {
+        setHostCursorHidden(false)
         modifiers = []
         mouseDown = false
         remainder = .zero
@@ -202,6 +226,10 @@ final class ClassicDisplay: NSObject, NSWindowDelegate {
             catch { print("Unable to save framebuffer: \(error)") }
         }
         fflush(stdout)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        screen.updateHostCursor()
     }
 
     func windowDidResignKey(_ notification: Notification) {
