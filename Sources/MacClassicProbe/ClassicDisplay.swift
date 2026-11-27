@@ -19,7 +19,91 @@ func saveScreen(_ bus: MacintoshBus, to path: String) throws {
 @MainActor
 private final class ScreenView: NSView {
     var image: NSImage?
+    var onKey: ((UInt8, Bool) -> Void)?
+    var onMouse: ((Int, Int, Bool) -> Void)?
+    var onRelease: (() -> Void)?
+    private var tracking: NSTrackingArea?
+    private var mouseDown = false
+    private var remainder = NSPoint.zero
+    private var modifiers: NSEvent.ModifierFlags = []
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow,
+                                  .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    private func guestKey(_ code: UInt16) -> UInt8? {
+        // Handler-1 ADB keyboards use the original compact keyboard arrow codes.
+        switch code {
+        case 123: return 0x3B
+        case 124: return 0x3C
+        case 125: return 0x3D
+        case 126: return 0x3E
+        case 0...53, 65...92: return UInt8(code)
+        default: return nil
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !event.isARepeat, let code = guestKey(event.keyCode) { onKey?(code, true) }
+    }
+
+    override func keyUp(with event: NSEvent) {
+        if let code = guestKey(event.keyCode) { onKey?(code, false) }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Leave Command-Q to the host; forward other Command combinations.
+        guard event.modifierFlags.contains(.command), event.keyCode != 12 else { return false }
+        keyDown(with: event)
+        return true
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        for (flag, code): (NSEvent.ModifierFlags, UInt8) in [(.command, 0x37),
+                (.shift, 0x38), (.capsLock, 0x39), (.option, 0x3A), (.control, 0x36)] {
+            if modifiers.contains(flag) != event.modifierFlags.contains(flag) {
+                onKey?(code, event.modifierFlags.contains(flag))
+            }
+        }
+        modifiers = event.modifierFlags
+    }
+
+    private func moveMouse(_ event: NSEvent) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        remainder.x += event.deltaX * 512 / bounds.width
+        remainder.y += event.deltaY * 342 / bounds.height
+        let dx = Int(remainder.x), dy = Int(remainder.y)
+        remainder.x -= CGFloat(dx)
+        remainder.y -= CGFloat(dy)
+        onMouse?(dx, dy, mouseDown)
+    }
+
+    override func mouseMoved(with event: NSEvent) { moveMouse(event) }
+    override func mouseDragged(with event: NSEvent) { moveMouse(event) }
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        mouseDown = true
+        onMouse?(0, 0, true)
+    }
+    override func mouseUp(with event: NSEvent) {
+        mouseDown = false
+        onMouse?(0, 0, false)
+    }
+
+    func releaseInput() {
+        modifiers = []
+        mouseDown = false
+        remainder = .zero
+        onRelease?()
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.black.setFill()
@@ -63,8 +147,13 @@ final class ClassicDisplay: NSObject, NSWindowDelegate {
         appMenu.addItem(withTitle: "Quit MacClassic", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         app.mainMenu = menu
-        window.title = "MacClassic — ROM execution (not booted)"
+        window.title = "MacClassic — keyboard and mouse enabled"
+        screen.onKey = { [weak self] code, down in self?.machine.bus.adb.key(code, down: down) }
+        screen.onMouse = { [weak self] dx, dy, down in self?.machine.bus.adb.mouse(dx: dx, dy: dy, down: down) }
+        screen.onRelease = { [weak self] in self?.machine.bus.adb.releaseInput() }
+        window.acceptsMouseMovedEvents = true
         window.contentView = screen
+        window.makeFirstResponder(screen)
         window.contentAspectRatio = NSSize(width: 512, height: 342)
         window.contentMinSize = NSSize(width: 512, height: 342)
         window.isReleasedWhenClosed = false
@@ -115,7 +204,12 @@ final class ClassicDisplay: NSObject, NSWindowDelegate {
         fflush(stdout)
     }
 
+    func windowDidResignKey(_ notification: Notification) {
+        screen.releaseInput()
+    }
+
     func windowWillClose(_ notification: Notification) {
+        screen.releaseInput()
         timer?.invalidate()
         NSApplication.shared.stop(nil)
         let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero,

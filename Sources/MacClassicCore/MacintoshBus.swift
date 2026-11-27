@@ -23,7 +23,7 @@ public struct MacintoshBus: M68KBus {
     public static let sccReadRange: Range<UInt32> = 0x900000..<0xA00000
     public static let sccWriteRange: Range<UInt32> = 0xB00000..<0xC00000
     public var scc = SCC8530()
-    public private(set) var adb = ADBTransceiver()
+    public var adb = ADBTransceiver()
     /// PB6 gates SCSI IRQ active-low; an input DDR bit is not driven low.
     public var scsiInterruptEnabled: Bool {
         via.directionB & 0x40 != 0 && via.outputB & 0x40 == 0
