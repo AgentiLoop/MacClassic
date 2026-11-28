@@ -23,7 +23,7 @@ import Testing
     for index: UInt32 in [0, 1, 2, 3, 4, 5, 7] { check ^= try bus.readByte(at: 0x5000_8000 + index) }
     #expect(check == 0xFF)
     // Unimplemented devices report themselves.
-    #expect(throws: Quadra700BusError.unimplementedDevice("NCR 53C96 SCSI", 0x5000_F000)) { try bus.readByte(at: 0x5000_F000) }
+    #expect(throws: Quadra700BusError.unimplementedDevice("SONIC Ethernet", 0x5000_A000)) { try bus.readByte(at: 0x5000_A000) }
 }
 
 @Test func quadra700SilentEASCIdentifiesItself() throws {
@@ -67,4 +67,34 @@ import Testing
     try bus.writeByte(0x5A, at: 0x50F0_C000) // interrupt vector
     #expect(bus.scc.vector == 0x5A)
     #expect(try bus.readByte(at: 0x5000_C001) == 0)
+}
+
+
+@Test func quadra700SCSIReadsSectorThroughSelectionAndDMA() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    var image = [UInt8](repeating: 0, count: 4096)
+    image[512] = 0x4C; image[513] = 0x4B
+    bus.scsi.attach(try SCSIDisk(image: image), id: 0)
+    let base: UInt32 = 0x50F0_F000
+    // Non-DMA select with ATN: identify + READ(6) LBA 1, 1 block.
+    for byte: UInt8 in [0x80, 0x08, 0, 0, 1, 1, 0] { try bus.writeByte(byte, at: base + 0x20) }
+    try bus.writeByte(0x42, at: base + 0x30)
+    #expect(try bus.readByte(at: base + 0x40) & 0x87 == 0x81) // IRQ, data in
+    #expect(try bus.readByte(at: base + 0x50) == 0x18)
+    #expect(try bus.readByte(at: base + 0x60) == 0) // sequence cleared by the interrupt read
+    // DMA transfer of 512 bytes.
+    try bus.writeByte(0x00, at: base + 0x00)
+    try bus.writeByte(0x02, at: base + 0x10)
+    try bus.writeByte(0x90, at: base + 0x30)
+    #expect(try bus.readByte(at: 0x50F0_F100) == 0x4C)
+    #expect(try bus.readByte(at: 0x50F0_F100) == 0x4B)
+    for _ in 2..<512 { _ = try bus.readByte(at: 0x50F0_F100) }
+    #expect(try bus.readByte(at: base + 0x40) & 0x97 == 0x93) // IRQ, TC0, status phase
+    _ = try bus.readByte(at: base + 0x50)
+    try bus.writeByte(0x11, at: base + 0x30) // initiator command complete
+    #expect(try bus.readByte(at: base + 0x20) == 0) // GOOD
+    #expect(try bus.readByte(at: base + 0x20) == 0) // COMMAND COMPLETE
+    _ = try bus.readByte(at: base + 0x50)
+    try bus.writeByte(0x12, at: base + 0x30)
+    #expect(try bus.readByte(at: base + 0x50) == 0x20) // disconnect
 }
