@@ -64,9 +64,11 @@ public struct DAFB: Equatable, Sendable {
     }
     public var rowBytes: Int { config & 8 != 0 ? 1024 : Int(stride) }
 
-    /// Raises the vertical-blank interrupt when enabled (Swatch register 4 bit 0).
+    /// Once per frame: raises the vertical-blank (Swatch register 4 bit 0) and cursor
+    /// scanline (bit 2) interrupts when enabled. Both fire at frame granularity here.
     public mutating func verticalBlank() {
         if interruptEnable & 1 != 0 { interruptStatus |= 1 }
+        if interruptEnable & 4 != 0 { interruptStatus |= 4 }
     }
 
     // MARK: VRAM

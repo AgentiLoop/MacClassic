@@ -116,9 +116,11 @@ import Testing
     #expect(bus.video.palette[5] == 0x112233)
     try bus.writeLong(0x1C, at: 0xF980_0220)             // 24-bit
     #expect(bus.video.bitsPerPixel == 32)
-    try bus.writeLong(1, at: 0xF980_0104)                // VBL interrupt enable
+    try bus.writeLong(5, at: 0xF980_0104)                // VBL + cursor interrupt enable
     bus.frameTick()
     #expect(bus.video.interruptRequested && bus.via2.inputA & 0x40 == 0)
+    #expect(try bus.readLong(at: 0xF980_0108) == 5)
     _ = try bus.readLong(at: 0xF980_0114)                // clear VBL
+    _ = try bus.readLong(at: 0xF980_010C)                // clear cursor
     #expect(!bus.video.interruptRequested)
 }
