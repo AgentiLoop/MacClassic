@@ -109,13 +109,28 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
     guard let rom = env["MACCLASSIC_QUADRA_ROM"], let disk = env["MACCLASSIC_QUADRA_DISK"] else { return }
     var machine = try Quadra700(rom: Array(Data(contentsOf: URL(fileURLWithPath: rom))))
     machine.bus.scsi.attach(try SCSIDisk(image: Array(Data(contentsOf: URL(fileURLWithPath: disk)))), id: 0)
+    var startup: [Float] = []
+    var heldDC = false
     for instruction in 0..<250_000_000 {
         try machine.step()
+        if instruction % 200_000 == 0 {
+            var digital = machine.bus.easc
+            let raw = digital.drainAudio()
+            let pcm = machine.bus.easc.drainSpeakerAudio()
+            startup.append(contentsOf: pcm)
+            if instruction >= 36_000_000 && instruction <= 120_000_000 {
+                heldDC = heldDC || raw.contains { abs($0) > 0.9 }
+                #expect(pcm.allSatisfy { abs($0) < 0.0001 })
+            }
+        }
         if instruction == 140_000_000 { machine.bus.adb.key(0x24, down: true) }
         if instruction == 141_000_000 { machine.bus.adb.key(0x24, down: false) }
     }
+    #expect(heldDC)
+    #expect(startup.contains { abs($0) > 0.1 })
+    #expect(startup.suffix(44_100).allSatisfy { abs($0) < 0.0001 })
     try runToGuestEventCall(&machine)
-    _ = machine.bus.easc.drainAudio()
+    _ = machine.bus.easc.drainSpeakerAudio()
     let before = machine.cpu
     let stack = before[address: 7], code = stack - 64
     try withUnsafeMutablePointer(to: &machine.bus) { base in
@@ -133,9 +148,14 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
             returned = true
             machine.cpu = before
         }
-        if instruction % 200_000 == 0 { audio.append(contentsOf: machine.bus.easc.drainAudio()) }
+        if instruction % 200_000 == 0 { audio.append(contentsOf: machine.bus.easc.drainSpeakerAudio()) }
     }
     #expect(returned)
+    #expect(audio.suffix(44_100).allSatisfy { abs($0) < 0.0001 })
+    if let output = env["MACCLASSIC_AUDIO_CAPTURE"] {
+        try startup.withUnsafeBytes { try Data($0).write(to: URL(fileURLWithPath: output + ".startup.f32")) }
+        try audio.withUnsafeBytes { try Data($0).write(to: URL(fileURLWithPath: output + ".beep.f32")) }
+    }
     if let output = env["MACCLASSIC_QUADRA_FRAME"] {
         // Exercise Finder keyboard navigation through the emulated ADB keyboard.
         func key(_ code: UInt8, command: Bool = false) throws {
@@ -171,4 +191,51 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
     #expect(audio.contains { $0 > 0.01 })
     #expect(audio.contains { $0 < -0.01 })
     print("Guest SysBeep returned: \(returned), audio frames: \(audio.count / 2), range: \(audio.min() ?? 0)...\(audio.max() ?? 0)")
+}
+
+@Test func eascSpeakerRemovesHeldDCWithoutChangingDigitalState() {
+    var speaker = EASC()
+    speaker.write(1, to: 0x801)
+    speaker.write(0, to: 0)
+    speaker.write(128, to: 0x400)
+    speaker.advance(instructions: 273)
+    speaker.write(0, to: 0x801) // Disabled DAC retains the last stereo sample.
+    var digital = speaker
+    for _ in 0..<10 {
+        speaker.advance(instructions: 200_000)
+        digital.advance(instructions: 200_000)
+        let filtered = speaker.drainSpeakerAudio()
+        let raw = digital.drainAudio()
+        #expect(stride(from: 0, to: raw.count, by: 2).allSatisfy { raw[$0] == -1 })
+        #expect(stride(from: 1, to: filtered.count, by: 2).allSatisfy { filtered[$0] == 0 })
+        #expect(speaker.registers == digital.registers)
+        #expect(speaker.interruptRequested == digital.interruptRequested)
+    }
+    speaker.advance(instructions: 200_000)
+    #expect(speaker.drainSpeakerAudio().allSatisfy { abs($0) < 0.0001 })
+    speaker.reset()
+    #expect(speaker == EASC())
+}
+
+@Test func eascSpeakerPreservesToneAndChunkContinuity() {
+    var chip = EASC()
+    chip.write(1, to: 0x801)
+    for frame in 0..<1024 {
+        chip.write(UInt8(128 + Int(64 * sin(Double(frame) * 2 * .pi / 44.1))), to: 0)
+        chip.write(128, to: 0x400)
+    }
+    var chunked = chip
+    chip.advance(instructions: 240_000)
+    let whole = chip.drainSpeakerAudio()
+    var pieces: [Float] = []
+    for _ in 0..<12 {
+        chunked.advance(instructions: 20_000)
+        pieces.append(contentsOf: chunked.drainSpeakerAudio())
+        #expect(chunked.drainSpeakerAudio().isEmpty)
+    }
+    #expect(pieces == whole)
+    let left = stride(from: 200, to: whole.count, by: 2).map { whole[$0] }
+    let rms = sqrt(left.reduce(Float(0)) { $0 + $1 * $1 } / Float(left.count))
+    #expect(rms > 0.33 && rms < 0.37)
+    #expect(stride(from: 1, to: whole.count, by: 2).allSatisfy { whole[$0] == 0 })
 }
