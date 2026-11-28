@@ -40,7 +40,9 @@ public struct NCR53C96: Equatable, Sendable {
     public var interruptRequested: Bool { interruptStatus != 0 }
     /// DMA request: data waiting to be read, or room for data to be written.
     public var dmaRequested: Bool {
-        guard dmaCommand, let phase else { return false }
+        guard dmaCommand else { return false }
+        if pendingSelection != nil { return transferCounter > 0 && fifo.count < 16 }
+        guard let phase else { return false }
         if phase == .dataIn { return !fifo.isEmpty || (!dataIn.isEmpty && transferCounter > 0) }
         if phase == .dataOut { return statusBits & 0x10 == 0 }
         return false

@@ -190,6 +190,7 @@ public struct Quadra700Bus: M68KBus {
     private mutating func videoRead(_ address: UInt32) -> UInt8? {
         if address >= DAFB.vramBase && address < DAFB.vramBase + 0x20_0000 { return video.readVRAM(Int(address - DAFB.vramBase)) }
         if address >= DAFB.registerBase && address < DAFB.registerBase + 0x400 {
+            video.scsiDRQ[0] = scsi.dmaRequested
             defer { updateVideoInterrupt() }
             return video.read(Int(address - DAFB.registerBase))
         }

@@ -35,6 +35,8 @@ public struct DAFB: Equatable, Sendable {
     public private(set) var pixelControl: UInt32 = 0
     private var clockRegisters = [UInt8](repeating: 0, count: 16)
     private var writeLatch: UInt32 = 0
+    /// 53C96 DRQ inputs, reported in bit 9 of the Turbo SCSI control registers.
+    public var scsiDRQ = [false, false]
 
     public init() {}
 
@@ -119,8 +121,8 @@ public struct DAFB: Equatable, Sendable {
         case 0x0C: return timingControl
         case 0x10: return config
         case 0x1C: return UInt32(monitorSenseLines())
-        case 0x24: return scsiControl[0]
-        case 0x28: return scsiControl[1]
+        case 0x24: return scsiControl[0] | (scsiDRQ[0] ? 0x200 : 0)
+        case 0x28: return scsiControl[1] | (scsiDRQ[1] ? 0x200 : 0)
         case 0x2C: return (test & 0x1FF) | 1 << 9 // DAFB version 1
         default: return 0
         }
