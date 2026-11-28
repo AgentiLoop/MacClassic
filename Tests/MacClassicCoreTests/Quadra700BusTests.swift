@@ -1,5 +1,102 @@
 import Testing
+import Foundation
 @testable import MacClassicCore
+@testable import M68K
+
+@Test func quadra700ExperimentalMonitorSense() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    for drive: UInt32 in 0...7 {
+        try bus.writeLong(drive, at: 0xF980_001C)
+        #expect(try bus.readLong(at: 0xF980_001C) == 1)
+    }
+    bus.video.monitor = .rgb1024x768
+    // The ROM extension reuses color two-page sense 0, inverted.
+    for drive: UInt32 in 0...7 {
+        try bus.writeLong(drive, at: 0xF980_001C)
+        #expect(try bus.readLong(at: 0xF980_001C) == 7)
+    }
+}
+
+@Test func quadra7001024IndexedFramebuffer() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    try bus.writeLong(256, at: 0xF980_0008) // 1024-byte rows
+    try bus.writeLong(0x18, at: 0xF980_0220) // 8-bit indexed
+    try bus.writeLong(0, at: 0xF980_0140)
+    try bus.writeLong(1024, at: 0xF980_0144)
+    try bus.writeLong(0, at: 0xF980_015C)
+    try bus.writeLong(1536, at: 0xF980_0160)
+    try bus.writeLong(0, at: 0xF980_0100)
+    try bus.writeLong(255, at: 0xF980_0200)
+    for c: UInt32 in [0x12, 0x34, 0x56] { try bus.writeLong(c, at: 0xF980_0210) }
+    try bus.writeByte(255, at: DAFB.vramBase)
+    try bus.writeByte(255, at: DAFB.vramBase + 1024 * 768 - 1)
+    let frame = bus.video.frame()
+    #expect(frame.width == 1024 && frame.height == 768)
+    #expect(bus.video.bitsPerPixel == 8 && bus.video.rowBytes == 1024)
+    #expect(frame.pixels.count == 1024 * 768)
+    #expect(frame.pixels.first == 0x123456 && frame.pixels.last == 0x123456)
+    #expect(frame.pixels[1] == 0)
+}
+
+@Test func quadra700ROMSelects1024Monitor() throws {
+    guard let path = ProcessInfo.processInfo.environment["MACCLASSIC_QUADRA_ROM"] else { return }
+    let original = Array(try Data(contentsOf: URL(fileURLWithPath: path)))
+    var machine = try Quadra700(rom: original, monitor: .rgb1024x768)
+    let checksum = stride(from: 4, to: original.count, by: 2).reduce(UInt32(0)) {
+        $0 &+ (UInt32(machine.bus.rom[$1]) << 8 | UInt32(machine.bus.rom[$1 + 1]))
+    }
+    #expect(checksum == 0x420DBFF3)
+    #expect(try Quadra700.prepareROM(original, monitor: .hiRes640x480) == original)
+    for offset in [0xF91BA, 0xF974C, 0xF9C82, 0xFA0FE, 0xFA356] {
+        #expect(Array(machine.bus.rom[offset..<offset + 8]) == [0, 0, 0, 0, 3, 0, 4, 0])
+    }
+    let disk = ProcessInfo.processInfo.environment["MACCLASSIC_QUADRA_DISK"]
+    if let disk {
+        machine.bus.scsi.attach(try SCSIDisk(image: Array(Data(contentsOf: URL(fileURLWithPath: disk)))), id: 0)
+    }
+    for _ in 0..<250_000_000 {
+        try machine.step()
+        if disk != nil {
+            if machine.executedInstructions == 140_000_000 { machine.bus.adb.key(0x24, down: true) }
+            if machine.executedInstructions == 141_000_000 { machine.bus.adb.key(0x24, down: false) }
+            if machine.executedInstructions < 250_000_000 { continue }
+        }
+        if machine.executedInstructions % 100_000 == 0,
+           machine.bus.video.displayEnabled, machine.bus.video.width == 1024,
+           machine.bus.video.height == 768 {
+            print("ROM selected 1024x768 at \(machine.executedInstructions) instructions; depth \(machine.bus.video.bitsPerPixel), row bytes \(machine.bus.video.rowBytes)")
+            if disk != nil {
+                // Universal Interfaces Quickdraw.h: MainDevice at $08A4, gdRect at +34.
+                let cpu = machine.cpu
+                try withUnsafeMutablePointer(to: &machine.bus) { base in
+                    var memory = MC68040TranslatingBus(base: base, cpu: cpu, supervisor: true)
+                    let handle = try memory.readLong(at: 0x08A4)
+                    let device = try memory.readLong(at: handle)
+                    let bottom = try memory.readWord(at: device + 38)
+                    let right = try memory.readWord(at: device + 40)
+                    print("Guest GDevice bounds: \(right)x\(bottom)")
+                    #expect(bottom == 768 && right == 1024)
+                }
+            }
+            if let output = ProcessInfo.processInfo.environment["MACCLASSIC_QUADRA_FRAME"] {
+                let frame = machine.bus.video.frame()
+                var data = Data("P6\n\(frame.width) \(frame.height)\n255\n".utf8)
+                for pixel in frame.pixels {
+                    data.append(contentsOf: [UInt8(truncatingIfNeeded: pixel >> 16), UInt8(truncatingIfNeeded: pixel >> 8), UInt8(truncatingIfNeeded: pixel)])
+                }
+                try data.write(to: URL(fileURLWithPath: output))
+            }
+            return
+        }
+    }
+    Issue.record("ROM did not select 1024x768: \(machine.bus.video.width)x\(machine.bus.video.height)")
+}
+
+@Test func quadra700RejectsUnverifiedVideoROM() {
+    #expect(throws: Quadra700BusError.unsupportedVideoROM) {
+        try Quadra700(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize), monitor: .rgb1024x768)
+    }
+}
 
 @Test func quadra700IODecodesVIAsMirrorsAndUnmappedSpace() throws {
     var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
