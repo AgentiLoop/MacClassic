@@ -32,6 +32,6 @@ import Testing
     #expect(try bus.readByte(at: 0x5001_4807) == 3)
     try bus.writeByte(1, at: 0x5001_4801)
     #expect(try bus.readByte(at: 0x5001_4801) == 1)
-    #expect(try bus.readByte(at: 0x5001_4804) & 0x08 != 0)
+    #expect(try bus.readByte(at: 0x5001_4804) & 0x0F == 0x0F)
     #expect(try bus.readByte(at: 0x5001_5000) == 0xFF)
 }

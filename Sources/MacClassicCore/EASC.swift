@@ -24,6 +24,8 @@ public struct EASC: Equatable, Sendable {
         switch offset {
         case 0..<0x800: return 0 // FIFO contents are not retained by this silent model.
         case 0x800: return Self.version
+        // FIFO playback drains instantly: both FIFOs report half-empty and empty in FIFO mode.
+        case 0x804: return registers[4] | (registers[1] & 1 != 0 ? 0x0F : 0)
         case 0x807: return 3 // Read-only on EASC: 44.1 kHz.
         case 0xF09: return irqEnable.0
         case 0xF29: return irqEnable.1
