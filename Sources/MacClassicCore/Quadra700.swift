@@ -158,6 +158,8 @@ public struct Quadra700Bus: M68KBus {
         swim.advance(10)
         adb.advance(10, via: &via1)
         scc.advance(10) // SCC timing is in Classic CPU clocks (C7M); one VIA tick = 10.
+        easc.advance(instructions: Quadra700.instructionsPerVIATick)
+        updateSoundInterrupt()
     }
 
     /// Register select is A9–A12 (MAME offset >> 8 on a 16-bit bus).
@@ -185,7 +187,9 @@ public struct Quadra700Bus: M68KBus {
             guard address & 1 == 0 else { return 0 }
             let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
             return address & 4 == 0 ? scc.readControl(channel: channel) : scc.readData(channel: channel)
-        case 0x1_4000..<0x1_6000: return easc.read(Int(offset - 0x1_4000))
+        case 0x1_4000..<0x1_6000:
+            defer { updateSoundInterrupt() }
+            return easc.read(Int(offset - 0x1_4000))
         default:
             if let name = Self.unimplementedDevice(offset) { throw Quadra700BusError.unimplementedDevice(name, address) }
             return 0
@@ -223,7 +227,9 @@ public struct Quadra700Bus: M68KBus {
             guard address & 1 == 0 else { return }
             let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
             if address & 4 == 0 { try scc.writeControl(value, channel: channel) } else { try scc.writeData(value, channel: channel) }
-        case 0x1_4000..<0x1_6000: easc.write(value, to: Int(offset - 0x1_4000))
+        case 0x1_4000..<0x1_6000:
+            easc.write(value, to: Int(offset - 0x1_4000))
+            updateSoundInterrupt()
         default:
             if let name = Self.unimplementedDevice(offset) { throw Quadra700BusError.unimplementedDevice(name, address) }
         }
@@ -267,6 +273,10 @@ public struct Quadra700Bus: M68KBus {
         let pending = video.interruptRequested
         via2.inputA = pending ? via2.inputA & ~0x40 : via2.inputA | 0x40
         via2.setLine(.ca1, high: !pending)
+    }
+
+    private mutating func updateSoundInterrupt() {
+        via2.setLine(.cb1, high: !easc.interruptRequested)
     }
 
     private mutating func updateSCSIInterrupt() {
@@ -366,6 +376,7 @@ public struct Quadra700Bus: M68KBus {
         via1.inputB = (via1.inputB & ~1) | rtc.data
         via2.inputA = 0xFF
         via2.inputB = 0xCF
+        via2.setLine(.cb1, high: true)
         via2.setLine(.cb2, high: true)
     }
 }
