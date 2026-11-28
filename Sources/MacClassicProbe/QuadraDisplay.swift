@@ -66,8 +66,8 @@ private final class PixelView: NSView {
     private func moveMouse(_ event: NSEvent) {
         guard captured, let image, bounds.width > 0, bounds.height > 0 else { return }
         let scale = min(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
-        remainder.x += event.deltaX / scale
-        remainder.y += event.deltaY / scale
+        remainder.x += event.deltaX * 0.5 / scale
+        remainder.y += event.deltaY * 0.5 / scale
         let dx = Int(remainder.x), dy = Int(remainder.y)
         remainder.x -= CGFloat(dx)
         remainder.y -= CGFloat(dy)
