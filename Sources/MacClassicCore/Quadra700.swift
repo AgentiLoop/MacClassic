@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import M68K
 
 /// Quadra 700 bring-up harness, not yet a bootable machine.
@@ -13,9 +14,34 @@ public struct Quadra700 {
     public var bus: Quadra700Bus
     public private(set) var executedInstructions: UInt64 = 0
 
-    public init(rom: [UInt8]) throws {
-        bus = try Quadra700Bus(rom: rom)
+    public init(rom: [UInt8], monitor: DAFB.Monitor = .hiRes640x480) throws {
+        bus = try Quadra700Bus(rom: Self.prepareROM(rom, monitor: monitor))
+        bus.video.monitor = monitor
         try reset()
+    }
+
+    /// Opt-in emulator extension: reduce the color two-page PixMaps to 1024x768.
+    /// Keep the original row strides and timing; DAFB exposes the smaller visible raster.
+    /// Only the verified 420DBFF3 ROM is supported, and the caller's ROM is never modified.
+    static func prepareROM(_ original: [UInt8], monitor: DAFB.Monitor) throws -> [UInt8] {
+        guard monitor == .rgb1024x768 else { return original }
+        let digest = SHA256.hash(data: Data(original)).map { String(format: "%02x", $0) }.joined()
+        guard digest == "c2093476e9c9a7d76973910a91fbfba23ca71163b84eb2623adf8608a6b03ed2" else {
+            throw Quadra700BusError.unsupportedVideoROM
+        }
+        var patched = original
+        // Color two-page vpBounds for 1, 2, 4, 8 and 16-bit declaration resources.
+        for offset in [0xF91BA, 0xF974C, 0xF9C82, 0xFA0FE, 0xFA356] {
+            patched[offset + 4] = 3
+            patched[offset + 5] = 0
+            patched[offset + 6] = 4
+            patched[offset + 7] = 0
+        }
+        // The five bounds changes subtract 1150 from the ROM's additive word checksum.
+        // Compensate in verified zero padding, retaining the original checksum/ROM ID.
+        patched[0xFFFC0] = 0x04
+        patched[0xFFFC1] = 0x7E
+        return patched
     }
 
     public mutating func reset() throws {
@@ -39,6 +65,7 @@ public struct Quadra700 {
 
 public enum Quadra700BusError: Error, Equatable {
     case invalidROMSize(Int)
+    case unsupportedVideoROM
     case unmappedRead(UInt32)
     case unmappedWrite(UInt32, UInt8)
     /// A known Quadra 700 device that this bring-up bus does not emulate yet.
