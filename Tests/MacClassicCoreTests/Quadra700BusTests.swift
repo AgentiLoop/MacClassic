@@ -36,12 +36,27 @@ import Testing
     #expect(try bus.readByte(at: 0x5001_5000) == 0xFF)
 }
 
-@Test func quadra700RAMSpaceBeyondInstalledMemoryIsUnmirrored() throws {
+@Test func quadra700RAMBanksDecodeSixtyFourMiBWindows() throws {
     var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
     _ = try bus.readByte(at: 0x4000_0000) // release the overlay
-    try bus.writeByte(0x55, at: 0x03FF_FFFC)
-    #expect(try bus.readByte(at: 0x03FF_FFFC) == 0)
-    try bus.writeByte(0x66, at: UInt32(Quadra700Bus.ramSize - 1))
-    #expect(try bus.readByte(at: UInt32(Quadra700Bus.ramSize - 1)) == 0x66)
-    #expect(try bus.readByte(at: 0x0000_0000 + 0x66) == 0)
+    try bus.writeByte(0x55, at: 0x0000_1000)
+    #expect(try bus.readByte(at: 0x0040_1000) == 0x55) // bank A repeats every 4 MiB
+    try bus.writeByte(0x66, at: 0x0400_2000)
+    #expect(try bus.readByte(at: 0x0600_2000) == 0x66) // bank B repeats every 32 MiB
+    #expect(try bus.readByte(at: 0x0000_2000) == 0)
+    try bus.writeByte(0x77, at: 0x0800_0000)
+    #expect(try bus.readByte(at: 0x0800_0000) == 0) // no third bank
+}
+
+@Test func quadra700MCUSwitchesBanksToContiguousDecode() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    _ = try bus.readByte(at: 0x4000_0000)
+    try bus.writeByte(0x99, at: 0x0400_0000) // bank B base in windowed mode
+    try bus.writeLong(1, at: 0x5000_E000)     // MCU register 0 bit 0
+    #expect(bus.mcu.contiguous)
+    #expect(try bus.readByte(at: UInt32(Quadra700Bus.bankASize)) == 0x99)
+    #expect(try bus.readByte(at: 0x5000_E003) == 1)
+    try bus.writeByte(0x11, at: UInt32(Quadra700Bus.ramSize - 1))
+    #expect(try bus.readByte(at: UInt32(Quadra700Bus.ramSize - 1)) == 0x11)
+    #expect(try bus.readByte(at: UInt32(Quadra700Bus.ramSize)) == 0)
 }

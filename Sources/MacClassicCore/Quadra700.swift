@@ -48,7 +48,14 @@ public enum Quadra700BusError: Error, Equatable {
 /// default unmapped behaviour, other I/O-space addresses read 0 and ignore writes;
 /// bus-error signalling is not modelled. Writes to ROM are ignored.
 public struct Quadra700Bus: M68KBus {
-    public static let ramSize = 36 * 1024 * 1024
+    public static let ramSize = bankASize + bankBSize
+    /// Bank A: 4 MiB soldered. Bank B: four 8 MiB SIMMs. Each bank decodes a 64 MiB
+    /// window (Quadra 900 Developer Note: "Each bank of main RAM occupies 64 MB of
+    /// physical address space") and, as an assumption, repeats its contents across it.
+    /// The MCU at $5000E000 then makes the banks contiguous; see `MemoryControlUnit`.
+    public static let bankASize = 4 * 1024 * 1024
+    public static let bankBSize = 32 * 1024 * 1024
+    public static let bankWindow: UInt32 = 0x0400_0000
     public static let romSize = 1024 * 1024
     public static let ioRange: Range<UInt32> = 0x5000_0000..<0x6000_0000
     /// Apple OUI 00:05:02 followed by an arbitrary, fixed station address.
@@ -63,6 +70,7 @@ public struct Quadra700Bus: M68KBus {
     public var via2 = VIA6522()
     public var adb = ADBTransceiver()
     public var easc = EASC()
+    public var mcu = MemoryControlUnit()
     private var rtc = RTCParameterRAM()
 
     public init(rom: [UInt8]) throws {
@@ -70,6 +78,14 @@ public struct Quadra700Bus: M68KBus {
         self.rom = rom
         ram = [UInt8](repeating: 0, count: Self.ramSize)
         resetDevices()
+    }
+
+    /// Physical address to RAM array index: bank A first, then bank B.
+    func ramIndex(_ address: UInt32) -> Int? {
+        if mcu.contiguous { return address < UInt32(Self.ramSize) ? Int(address) : nil }
+        if address < Self.bankWindow { return Int(address % UInt32(Self.bankASize)) }
+        if address < 2 * Self.bankWindow { return Self.bankASize + Int((address - Self.bankWindow) % UInt32(Self.bankBSize)) }
+        return nil
     }
 
     public mutating func restoreROMOverlay() {
@@ -93,6 +109,7 @@ public struct Quadra700Bus: M68KBus {
         case 0x0000..<0x2000: return via1.read(Self.viaRegister(offset))
         case 0x2000..<0x4000: return via2.read(Self.viaRegister(offset))
         case 0x8000..<0x8008: return Self.macPROM(Int(offset & 7))
+        case 0xE000..<0xF000: return mcu.read(Int(offset - 0xE000))
         case 0x1_4000..<0x1_6000: return easc.read(Int(offset - 0x1_4000))
         default:
             if let name = Self.unimplementedDevice(offset) { throw Quadra700BusError.unimplementedDevice(name, address) }
@@ -116,6 +133,7 @@ public struct Quadra700Bus: M68KBus {
             }
         case 0x2000..<0x4000: via2.write(value, to: Self.viaRegister(offset))
         case 0x8000..<0x8008: break
+        case 0xE000..<0xF000: mcu.write(value, to: Int(offset - 0xE000))
         case 0x1_4000..<0x1_6000: easc.write(value, to: Int(offset - 0x1_4000))
         default:
             if let name = Self.unimplementedDevice(offset) { throw Quadra700BusError.unimplementedDevice(name, address) }
@@ -149,8 +167,8 @@ public struct Quadra700Bus: M68KBus {
         }
         if Self.ioRange.contains(address) { return try readIO(at: address) }
         if overlayEnabled && address < UInt32(Self.romSize) { return rom[Int(address)] }
-        if address < UInt32(Self.ramSize) { return ram[Int(address)] }
-        // RAM space past the installed memory is unmapped and unmirrored, as in MAME (reads 0).
+        if let index = ramIndex(address) { return ram[index] }
+        // RAM space past the two banks reads 0 (MAME default for unmapped space).
         if address < 0x4000_0000 { return 0 }
         throw Quadra700BusError.unmappedRead(address)
     }
@@ -159,8 +177,8 @@ public struct Quadra700Bus: M68KBus {
         if (0x4000_0000..<0x5000_0000).contains(address) { return }
         if Self.ioRange.contains(address) { return try writeIO(value, at: address) }
         if overlayEnabled && address < UInt32(Self.romSize) { return }
-        if address < UInt32(Self.ramSize) {
-            ram[Int(address)] = value
+        if let index = ramIndex(address) {
+            ram[index] = value
             return
         }
         if address < 0x4000_0000 { return }
@@ -202,6 +220,7 @@ public struct Quadra700Bus: M68KBus {
         via1.reset()
         via2.reset()
         easc.reset()
+        mcu.reset()
         rtc.resetSerial()
         via1.inputA = 0xC1
         via1.inputB = (via1.inputB & ~1) | rtc.data
