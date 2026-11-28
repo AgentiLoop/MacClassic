@@ -102,6 +102,11 @@ public struct Quadra700 {
         let level = bus.via2.interruptRequested ? 2 : bus.via1.interruptRequested ? 1 : 0
         if level != 0 { try cpu.interrupt(level: level, memory: &bus) }
     }
+
+    /// Executes a bounded slice while retaining exclusive access to the machine.
+    public mutating func run(instructions: Int) throws {
+        for _ in 0..<instructions { try step() }
+    }
 }
 
 public enum Quadra700BusError: Error, Equatable {
