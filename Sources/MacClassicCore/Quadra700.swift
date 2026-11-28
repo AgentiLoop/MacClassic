@@ -150,6 +150,8 @@ public struct Quadra700Bus: M68KBus {
         if Self.ioRange.contains(address) { return try readIO(at: address) }
         if overlayEnabled && address < UInt32(Self.romSize) { return rom[Int(address)] }
         if address < UInt32(Self.ramSize) { return ram[Int(address)] }
+        // RAM space past the installed memory is unmapped and unmirrored, as in MAME (reads 0).
+        if address < 0x4000_0000 { return 0 }
         throw Quadra700BusError.unmappedRead(address)
     }
 
@@ -161,6 +163,7 @@ public struct Quadra700Bus: M68KBus {
             ram[Int(address)] = value
             return
         }
+        if address < 0x4000_0000 { return }
         throw Quadra700BusError.unmappedWrite(address, value)
     }
 

@@ -35,3 +35,13 @@ import Testing
     #expect(try bus.readByte(at: 0x5001_4804) & 0x0F == 0x0F)
     #expect(try bus.readByte(at: 0x5001_5000) == 0xFF)
 }
+
+@Test func quadra700RAMSpaceBeyondInstalledMemoryIsUnmirrored() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    _ = try bus.readByte(at: 0x4000_0000) // release the overlay
+    try bus.writeByte(0x55, at: 0x03FF_FFFC)
+    #expect(try bus.readByte(at: 0x03FF_FFFC) == 0)
+    try bus.writeByte(0x66, at: UInt32(Quadra700Bus.ramSize - 1))
+    #expect(try bus.readByte(at: UInt32(Quadra700Bus.ramSize - 1)) == 0x66)
+    #expect(try bus.readByte(at: 0x0000_0000 + 0x66) == 0)
+}
