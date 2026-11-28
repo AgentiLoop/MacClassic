@@ -77,6 +77,8 @@ public struct Quadra700Bus: M68KBus {
     public var mcu = MemoryControlUnit()
     /// Z85C30 at $5000C000: A1 selects channel (0 = B), A2 data (MAME dc_ab_r/w on D8–D15).
     public var scc = SCC8530(permissive: true)
+    /// SWIM at $5001E000, register = A9–A12 on D8–D15 (MAME swim_r/w); no drive attached.
+    public var swim = SWIM()
     private var rtc = RTCParameterRAM()
 
     public init(rom: [UInt8]) throws {
@@ -101,6 +103,7 @@ public struct Quadra700Bus: M68KBus {
     public mutating func tickVIAs() {
         via1.tick()
         via2.tick()
+        swim.advance(10)
         scc.advance(10) // SCC timing is in Classic CPU clocks (C7M); one VIA tick = 10.
     }
 
@@ -117,6 +120,7 @@ public struct Quadra700Bus: M68KBus {
         case 0x2000..<0x4000: return via2.read(Self.viaRegister(offset))
         case 0x8000..<0x8008: return Self.macPROM(Int(offset & 7))
         case 0xE000..<0xF000: return mcu.read(Int(offset - 0xE000))
+        case 0x1_E000..<0x2_0000: return address & 1 == 0 ? try swim.read(UInt8((offset >> 9) & 15)) : 0
         case 0xC000..<0xE000:
             guard address & 1 == 0 else { return 0 }
             let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
@@ -145,6 +149,7 @@ public struct Quadra700Bus: M68KBus {
         case 0x2000..<0x4000: via2.write(value, to: Self.viaRegister(offset))
         case 0x8000..<0x8008: break
         case 0xE000..<0xF000: mcu.write(value, to: Int(offset - 0xE000))
+        case 0x1_E000..<0x2_0000: if address & 1 == 0 { try swim.write(value, to: UInt8((offset >> 9) & 15)) }
         case 0xC000..<0xE000:
             guard address & 1 == 0 else { return }
             let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
@@ -159,7 +164,6 @@ public struct Quadra700Bus: M68KBus {
         switch offset {
         case 0xA000..<0xB100: return "SONIC Ethernet"
         case 0xF000..<0xF102: return "NCR 53C96 SCSI"
-        case 0x1_E000..<0x2_0000: return "SWIM floppy"
         default: return nil
         }
     }
@@ -236,6 +240,7 @@ public struct Quadra700Bus: M68KBus {
         easc.reset()
         mcu.reset()
         scc.reset()
+        swim.reset()
         rtc.resetSerial()
         via1.inputA = 0xC1
         via1.inputB = (via1.inputB & ~1) | rtc.data
