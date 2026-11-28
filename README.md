@@ -159,3 +159,13 @@ cycle-relative line citations and temporary screenshot claims were removed;
 older milestone text remains available in Git history.
 The writable-disk tests verify the implemented transfer-length conventions;
 full SCSI conformance and hardware validation are not claimed.
+
+## License
+
+MacClassic is released under the MIT License. See `LICENSE` for the full text.
+
+Copyright (c) 2026 Todd Bruss.
+
+The license covers this project's software and documentation, not Apple ROMs,
+Mac OS software, or third-party disk-image contents. Supply those separately.
+Dependencies retain their own licenses.
