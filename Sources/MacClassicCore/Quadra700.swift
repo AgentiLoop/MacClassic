@@ -113,6 +113,7 @@ public struct Quadra700Bus: M68KBus {
         via1.tick()
         via2.tick()
         swim.advance(10)
+        adb.advance(10, via: &via1)
         scc.advance(10) // SCC timing is in Classic CPU clocks (C7M); one VIA tick = 10.
     }
 
