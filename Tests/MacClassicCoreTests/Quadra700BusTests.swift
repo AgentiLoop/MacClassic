@@ -25,3 +25,13 @@ import Testing
     // Unimplemented devices report themselves.
     #expect(throws: Quadra700BusError.unimplementedDevice("NCR 53C96 SCSI", 0x5000_F000)) { try bus.readByte(at: 0x5000_F000) }
 }
+
+@Test func quadra700SilentEASCIdentifiesItself() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    #expect(try bus.readByte(at: 0x50F1_4800) == 0xB0)
+    #expect(try bus.readByte(at: 0x5001_4807) == 3)
+    try bus.writeByte(1, at: 0x5001_4801)
+    #expect(try bus.readByte(at: 0x5001_4801) == 1)
+    #expect(try bus.readByte(at: 0x5001_4804) & 0x08 != 0)
+    #expect(try bus.readByte(at: 0x5001_5000) == 0xFF)
+}

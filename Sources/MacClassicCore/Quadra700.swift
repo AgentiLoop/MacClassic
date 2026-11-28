@@ -62,6 +62,7 @@ public struct Quadra700Bus: M68KBus {
     /// VIA2: PA $80 | NuBus slot IRQs (none pending, active low), PB $CF (no NuBus error).
     public var via2 = VIA6522()
     public var adb = ADBTransceiver()
+    public var easc = EASC()
     private var rtc = RTCParameterRAM()
 
     public init(rom: [UInt8]) throws {
@@ -92,6 +93,7 @@ public struct Quadra700Bus: M68KBus {
         case 0x0000..<0x2000: return via1.read(Self.viaRegister(offset))
         case 0x2000..<0x4000: return via2.read(Self.viaRegister(offset))
         case 0x8000..<0x8008: return Self.macPROM(Int(offset & 7))
+        case 0x1_4000..<0x1_6000: return easc.read(Int(offset - 0x1_4000))
         default:
             if let name = Self.unimplementedDevice(offset) { throw Quadra700BusError.unimplementedDevice(name, address) }
             return 0
@@ -114,6 +116,7 @@ public struct Quadra700Bus: M68KBus {
             }
         case 0x2000..<0x4000: via2.write(value, to: Self.viaRegister(offset))
         case 0x8000..<0x8008: break
+        case 0x1_4000..<0x1_6000: easc.write(value, to: Int(offset - 0x1_4000))
         default:
             if let name = Self.unimplementedDevice(offset) { throw Quadra700BusError.unimplementedDevice(name, address) }
         }
@@ -124,7 +127,6 @@ public struct Quadra700Bus: M68KBus {
         case 0xA000..<0xB100: return "SONIC Ethernet"
         case 0xC000..<0xE000: return "SCC 85C30"
         case 0xF000..<0xF102: return "NCR 53C96 SCSI"
-        case 0x1_4000..<0x1_6000: return "EASC sound"
         case 0x1_E000..<0x2_0000: return "SWIM floppy"
         default: return nil
         }
@@ -196,6 +198,7 @@ public struct Quadra700Bus: M68KBus {
         adb.reset(via: &via1)
         via1.reset()
         via2.reset()
+        easc.reset()
         rtc.resetSerial()
         via1.inputA = 0xC1
         via1.inputB = (via1.inputB & ~1) | rtc.data
