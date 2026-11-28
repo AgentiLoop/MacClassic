@@ -76,7 +76,9 @@ public struct SCC8530: Equatable, Sendable {
             let synchronous = registers[channel.rawValue][4] & 0x0C == 0
             let index = channel.rawValue
             let empty: UInt8 = !transmitBuffered[index] && crcClocks[index] == 0 ? 4 : 0
-            if permissive { return 4 | 0x40 | (received[index].isEmpty ? 0 : 1) }
+            // Permissive mode only fakes an idle transmitter for local loopback self-tests;
+            // otherwise the Classic's timed SDLC model answers, as LocalTalk expects.
+            if permissive && registers[index][14] & 0x10 != 0 { return 4 | 0x40 | (received[index].isEmpty ? 0 : 1) }
             return empty | (transmitUnderrun[index] ? 0x40 : 0) | (synchronous ? 0x10 : 0)
         case 1, 5: return 7 // all sent, reset residue code, no receive errors
         case 2, 6:
@@ -136,7 +138,9 @@ public struct SCC8530: Equatable, Sendable {
 
     public mutating func writeData(_ value: UInt8, channel: Channel) throws {
         let index = channel.rawValue
-        if permissive {
+        let timedSDLC = registers[index][4] == 0x20 && registers[index][5] & 0x78 == 0x68
+            && registers[index][11] & 0x18 == 0x10 && registers[index][14] & 1 != 0
+        if permissive && (registers[index][14] & 0x10 != 0 || !timedSDLC) {
             if registers[index][14] & 0x10 != 0 && received[index].count < 3 { received[index].append(value) }
             return
         }
