@@ -22,10 +22,14 @@ public struct Quadra700 {
         executedInstructions = 0
     }
 
+    /// Executes one instruction (or idles while stopped), advances the devices and presents
+    /// the highest pending autovector level: SCC 4, VIA2 2, VIA1 1 (MAME field_interrupts).
     public mutating func step() throws {
         try cpu.step(memory: &bus)
         executedInstructions &+= 1
         if executedInstructions % UInt64(Self.instructionsPerVIATick) == 0 { bus.tickVIAs() }
+        let level = bus.via2.interruptRequested ? 2 : bus.via1.interruptRequested ? 1 : 0
+        if level != 0 { try cpu.interrupt(level: level, memory: &bus) }
     }
 }
 
