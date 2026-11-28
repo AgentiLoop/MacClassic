@@ -79,6 +79,9 @@ public struct Quadra700Bus: M68KBus {
     public var scc = SCC8530(permissive: true)
     /// SWIM at $5001E000, register = A9–A12 on D8–D15 (MAME swim_r/w); no drive attached.
     public var swim = SWIM()
+    /// NCR 53C96 at $5000F000 (register = A4–A7), pseudo-DMA at $5000F100; IRQ drives
+    /// VIA2 CB2 active low (MAME macqd700/dafb turboscsi).
+    public var scsi = NCR53C96()
     private var rtc = RTCParameterRAM()
 
     public init(rom: [UInt8]) throws {
@@ -120,6 +123,12 @@ public struct Quadra700Bus: M68KBus {
         case 0x2000..<0x4000: return via2.read(Self.viaRegister(offset))
         case 0x8000..<0x8008: return Self.macPROM(Int(offset & 7))
         case 0xE000..<0xF000: return mcu.read(Int(offset - 0xE000))
+        case 0xF000..<0xF100:
+            defer { updateSCSIInterrupt() }
+            return scsi.read(Int((offset >> 4) & 15))
+        case 0xF100..<0xF102:
+            defer { updateSCSIInterrupt() }
+            return scsi.readDMA()
         case 0x1_E000..<0x2_0000: return address & 1 == 0 ? try swim.read(UInt8((offset >> 9) & 15)) : 0
         case 0xC000..<0xE000:
             guard address & 1 == 0 else { return 0 }
@@ -149,6 +158,12 @@ public struct Quadra700Bus: M68KBus {
         case 0x2000..<0x4000: via2.write(value, to: Self.viaRegister(offset))
         case 0x8000..<0x8008: break
         case 0xE000..<0xF000: mcu.write(value, to: Int(offset - 0xE000))
+        case 0xF000..<0xF100:
+            try scsi.write(value, to: Int((offset >> 4) & 15))
+            updateSCSIInterrupt()
+        case 0xF100..<0xF102:
+            try scsi.writeDMA(value)
+            updateSCSIInterrupt()
         case 0x1_E000..<0x2_0000: if address & 1 == 0 { try swim.write(value, to: UInt8((offset >> 9) & 15)) }
         case 0xC000..<0xE000:
             guard address & 1 == 0 else { return }
@@ -160,10 +175,13 @@ public struct Quadra700Bus: M68KBus {
         }
     }
 
+    private mutating func updateSCSIInterrupt() {
+        via2.setLine(.cb2, high: !scsi.interruptRequested)
+    }
+
     static func unimplementedDevice(_ offset: UInt32) -> String? {
         switch offset {
         case 0xA000..<0xB100: return "SONIC Ethernet"
-        case 0xF000..<0xF102: return "NCR 53C96 SCSI"
         default: return nil
         }
     }
@@ -241,10 +259,12 @@ public struct Quadra700Bus: M68KBus {
         mcu.reset()
         scc.reset()
         swim.reset()
+        scsi.reset()
         rtc.resetSerial()
         via1.inputA = 0xC1
         via1.inputB = (via1.inputB & ~1) | rtc.data
         via2.inputA = 0xFF
         via2.inputB = 0xCF
+        via2.setLine(.cb2, high: true)
     }
 }

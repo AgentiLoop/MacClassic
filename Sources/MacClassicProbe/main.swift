@@ -88,10 +88,6 @@ guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit >
 
 if machineName == "quadra700" {
     // Reject unsupported features before opening either the ROM or a disk image.
-    guard diskPath == nil else {
-        print("Quadra 700 SCSI is not implemented; no disk image was opened. Writable HD boot is not available yet.")
-        exit(2)
-    }
     guard !display, snapshot == nil, !resolutionSpecified else {
         print("Quadra 700 video is not implemented; use headless bring-up without display, snapshot or resolution options.")
         exit(2)
@@ -99,6 +95,13 @@ if machineName == "quadra700" {
     do {
         let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
         var machine = try Quadra700(rom: rom)
+        if let diskPath {
+            let url = URL(fileURLWithPath: diskPath)
+            let disk = writableDisk ? try SCSIDisk(writableImageAt: url)
+                : try SCSIDisk(image: Array(try Data(contentsOf: url)))
+            machine.bus.scsi.attach(disk, id: 0)
+            print("Attached \(writableDisk ? "WRITABLE" : "read-only") SCSI ID 0 on the 53C96: \(diskPath)")
+        }
         print("Experimental Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes. Not bootable yet.")
         print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
         var recentPCs: [UInt32] = []
