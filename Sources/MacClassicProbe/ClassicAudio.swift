@@ -5,9 +5,13 @@ import MacClassicCore
 final class ClassicAudio {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
-    private let format = AVAudioFormat(standardFormatWithSampleRate: MacintoshClassic.audioSampleRate, channels: 1)!
+    private let format: AVAudioFormat
     private var queued = 0
     private var generation = 0
+
+    init(sampleRate: Double = MacintoshClassic.audioSampleRate, channels: AVAudioChannelCount = 1) {
+        format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: channels)!
+    }
 
     func start() throws {
         engine.attach(player)
@@ -18,10 +22,15 @@ final class ClassicAudio {
 
     func enqueue(_ samples: [Float]) {
         guard engine.isRunning, !samples.isEmpty, queued < 8 else { return }
-        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count))!
+        let channels = Int(format.channelCount)
+        let frames = samples.count / channels
+        guard frames > 0 else { return }
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
         buffer.frameLength = buffer.frameCapacity
-        samples.withUnsafeBufferPointer { source in
-            buffer.floatChannelData![0].update(from: source.baseAddress!, count: source.count)
+        for channel in 0..<channels {
+            for frame in 0..<frames {
+                buffer.floatChannelData![channel][frame] = samples[frame * channels + channel]
+            }
         }
         queued += 1
         let current = generation
