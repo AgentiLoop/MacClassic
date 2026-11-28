@@ -66,6 +66,31 @@ import Foundation
            machine.bus.video.height == 768 {
             print("ROM selected 1024x768 at \(machine.executedInstructions) instructions; depth \(machine.bus.video.bitsPerPixel), row bytes \(machine.bus.video.rowBytes)")
             if disk != nil {
+                // Exercise the guest Palette Manager, not a host-side pixelControl write.
+                // Apple Universal Interfaces Palettes.h: SetDepth(gd, 8, 1, 1).
+                let stack = machine.cpu[address: 7]
+                let code = stack - 64
+                let before = machine.cpu
+                try withUnsafeMutablePointer(to: &machine.bus) { base in
+                    var memory = MC68040TranslatingBus(base: base, cpu: before, supervisor: true)
+                    let handle = try memory.readLong(at: 0x08A4)
+                    try memory.writeWord(0xFFFF, at: stack - 2) // OSErr result
+                    try memory.writeLong(handle, at: stack - 6)
+                    try memory.writeWord(8, at: stack - 8)
+                    try memory.writeWord(1, at: stack - 10)
+                    try memory.writeWord(1, at: stack - 12)
+                    for (index, word): (Int, UInt16) in [0x303C, 0x0A13, 0xAAA2].enumerated() {
+                        try memory.writeWord(word, at: code + UInt32(index * 2))
+                    }
+                }
+                machine.cpu[address: 7] = stack - 12
+                machine.cpu.programCounter = code
+                for _ in 0..<5_000_000 {
+                    try machine.step()
+                    if machine.cpu.programCounter == code + 6 { break }
+                }
+                #expect(machine.cpu.programCounter == code + 6)
+                #expect(machine.bus.video.bitsPerPixel == 8)
                 // Universal Interfaces Quickdraw.h: MainDevice at $08A4, gdRect at +34.
                 let cpu = machine.cpu
                 try withUnsafeMutablePointer(to: &machine.bus) { base in
@@ -74,7 +99,12 @@ import Foundation
                     let device = try memory.readLong(at: handle)
                     let bottom = try memory.readWord(at: device + 38)
                     let right = try memory.readWord(at: device + 40)
+                    #expect(try memory.readWord(at: stack - 2) == 0)
+                    let pixmapHandle = try memory.readLong(at: device + 22)
+                    let pixmap = try memory.readLong(at: pixmapHandle)
+                    #expect(try memory.readWord(at: pixmap + 32) == 8)
                     print("Guest GDevice bounds: \(right)x\(bottom)")
+                    print("Guest SetDepth result: \(base.pointee.video.bitsPerPixel)bpp")
                     #expect(bottom == 768 && right == 1024)
                 }
             }
