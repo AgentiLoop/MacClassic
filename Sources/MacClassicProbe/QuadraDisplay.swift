@@ -66,8 +66,8 @@ private final class PixelView: NSView {
     private func moveMouse(_ event: NSEvent) {
         guard captured, let image, bounds.width > 0, bounds.height > 0 else { return }
         let scale = min(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
-        remainder.x += event.deltaX * 0.5 / scale
-        remainder.y += event.deltaY * 0.5 / scale
+        remainder.x += event.deltaX / scale
+        remainder.y += event.deltaY / scale
         let dx = Int(remainder.x), dy = Int(remainder.y)
         remainder.x -= CGFloat(dx)
         remainder.y -= CGFloat(dy)
@@ -121,7 +121,7 @@ private final class PixelView: NSView {
     }
 }
 
-/// Live Quadra 700 window: runs the emulator in ~16 ms host slices and shows the DAFB frame.
+/// Live Quadra 700 window: short CPU slices keep input responsive; presentation runs separately.
 /// When execution stops (halt or limit) the last frame stays visible and the title shows why.
 @MainActor
 final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -140,6 +140,13 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
     private var recent: [UInt32] = []
+    private var nextRefresh = 0.0
+    private var nextTitle = 0.0
+    private var displayedBytes = Data()
+    private var displayedWidth = 0
+    private var displayedHeight = 0
+    private var displayedRowBytes = 0
+    private var displayedDirect = false
 
     init(machine: Quadra700, limit: Int, snapshot: String?) {
         self.machine = machine
@@ -175,19 +182,19 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do { try audio.start() } catch { print("Quadra audio unavailable: \(error)") }
         speedSample = (ProcessInfo.processInfo.systemUptime, machine.executedInstructions)
         audio.setRate(speed)
-        timer = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        timer = Timer(timeInterval: 1.0 / 120, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         RunLoop.main.add(timer!, forMode: .common)
         app.run()
     }
 
     @objc private func tick() {
-        let deadline = Date().addingTimeInterval(0.014)
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.006
         do {
-            while Date() < deadline {
-                for _ in 0..<20_000 {
+            while ProcessInfo.processInfo.systemUptime < deadline {
+                recent.append(machine.cpu.programCounter)
+                if recent.count > 24 { recent.removeFirst() }
+                for _ in 0..<2_000 {
                     if let limit, machine.executedInstructions >= limit { return finish("instruction limit reached") }
-                    recent.append(machine.cpu.programCounter)
-                    if recent.count > 24 { recent.removeFirst() }
                     try machine.step()
                     if machine.executedInstructions % Quadra700.instructionsPerFrame == 0 {
                         audio.enqueue(machine.bus.easc.drainSpeakerAudio())
@@ -195,8 +202,15 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             }
             updateAudioRate()
-            refresh()
-            window.title = "Quadra 700 — \(machine.executedInstructions / 1_000_000)M instructions\(limit == nil ? " (unlimited)" : ""), PC $\(hex(machine.cpu.programCounter))"
+            let now = ProcessInfo.processInfo.systemUptime
+            if now >= nextRefresh {
+                nextRefresh = now + 1.0 / 30
+                refresh()
+            }
+            if now >= nextTitle {
+                nextTitle = now + 1
+                window.title = "Quadra 700 — \(machine.executedInstructions / 1_000_000)M instructions\(limit == nil ? " (unlimited)" : ""), PC $\(hex(machine.cpu.programCounter))"
+            }
         } catch {
             finish("halted: \(error)")
         }
@@ -218,20 +232,45 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func refresh() {
-        let frame = machine.bus.video.frame()
-        guard frame.width > 0, frame.height > 0 else { return }
-        var bytes = [UInt8](repeating: 255, count: frame.width * frame.height * 4)
-        for (index, pixel) in frame.pixels.enumerated() {
-            bytes[index * 4] = UInt8(truncatingIfNeeded: pixel >> 16)
-            bytes[index * 4 + 1] = UInt8(truncatingIfNeeded: pixel >> 8)
-            bytes[index * 4 + 2] = UInt8(truncatingIfNeeded: pixel)
+        let video = machine.bus.video
+        let width = min(video.width, 2048), height = min(video.height, 2048)
+        guard video.displayEnabled, width > 0, height > 0 else { return }
+        let start = Int(video.base), row = video.rowBytes
+        let direct = video.bitsPerPixel == 32 && row >= width * 4
+            && start + (height - 1) * row + width * 4 <= video.vramCapacity
+        let data: Data
+        let imageRow: Int
+        if direct {
+            // Guest millions pixels are already xRGB: copy the raster without decoding
+            // every pixel and then converting it back into bytes on the main thread.
+            data = video.vram.withUnsafeBytes {
+                Data(bytes: $0.baseAddress!.advanced(by: start), count: (height - 1) * row + width * 4)
+            }
+            imageRow = row
+        } else {
+            let frame = video.frame()
+            var bytes = [UInt8](repeating: 255, count: width * height * 4)
+            for (index, pixel) in frame.pixels.enumerated() {
+                bytes[index * 4] = UInt8(truncatingIfNeeded: pixel >> 16)
+                bytes[index * 4 + 1] = UInt8(truncatingIfNeeded: pixel >> 8)
+                bytes[index * 4 + 2] = UInt8(truncatingIfNeeded: pixel)
+            }
+            data = Data(bytes)
+            imageRow = width * 4
         }
-        let provider = CGDataProvider(data: Data(bytes) as CFData)!
-        guard let image = CGImage(width: frame.width, height: frame.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                  bytesPerRow: frame.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+        guard data != displayedBytes || width != displayedWidth || height != displayedHeight
+            || imageRow != displayedRowBytes || direct != displayedDirect else { return }
+        let provider = CGDataProvider(data: data as CFData)!
+        guard let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: imageRow, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: direct ? CGImageAlphaInfo.noneSkipFirst.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue),
                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return }
-        let size = NSSize(width: frame.width, height: frame.height)
+        displayedBytes = data
+        displayedWidth = width
+        displayedHeight = height
+        displayedRowBytes = imageRow
+        displayedDirect = direct
+        let size = NSSize(width: width, height: height)
         if window.contentAspectRatio != size {
             window.contentAspectRatio = size
             window.setContentSize(size)
