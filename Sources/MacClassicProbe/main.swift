@@ -88,8 +88,8 @@ guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit >
 
 if machineName == "quadra700" {
     // Reject unsupported features before opening either the ROM or a disk image.
-    guard !display, snapshot == nil, !resolutionSpecified else {
-        print("Quadra 700 video is not implemented; use headless bring-up without display, snapshot or resolution options.")
+    guard !display, !resolutionSpecified else {
+        print("Quadra 700 live display is not implemented; use --snapshot path.png for a DAFB frame.")
         exit(2)
     }
     do {
@@ -117,6 +117,7 @@ if machineName == "quadra700" {
             print("D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "))
             print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
             print("VBR=\(hex(machine.cpu.vectorBaseRegister)) Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
+            if let snapshot { try? saveQuadraScreen(machine.bus.video, to: snapshot) }
             exit(1)
         }
         print("Instruction limit reached; boot success is not implied.")
@@ -126,6 +127,7 @@ if machineName == "quadra700" {
         print("D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "))
         print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
         print("Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
+        if let snapshot { try saveQuadraScreen(machine.bus.video, to: snapshot) }
         exit(0)
     } catch {
         print("Unable to load Quadra 700: \(error). A 1 MiB Quadra 700 ROM is required; the Classic ROM is not compatible.")
