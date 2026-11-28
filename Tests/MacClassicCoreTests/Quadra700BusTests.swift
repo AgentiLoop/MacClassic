@@ -38,10 +38,16 @@ import Foundation
     #expect(frame.pixels[1] == 0)
 }
 
-@Test func quadra700ROMSelects1024Monitor() throws {
+@Test(arguments: [false, true]) func quadra700ROMSelects1024Monitor(thousands: Bool) throws {
     guard let path = ProcessInfo.processInfo.environment["MACCLASSIC_QUADRA_ROM"] else { return }
     let original = Array(try Data(contentsOf: URL(fileURLWithPath: path)))
-    var machine = try Quadra700(rom: original, monitor: .rgb1024x768)
+    var machine = try Quadra700(rom: original, monitor: .rgb1024x768,
+                               maximumColors: thousands ? .thousands : .millions)
+    let maximumDepth = thousands ? 16 : 32
+    // Indexed mode IDs and hardware parameter blocks must remain in their stock slots.
+    #expect(Array(machine.bus.rom[0xF684C..<0xF6860]) == Array(original[0xF684C..<0xF6860]))
+    #expect(Array(machine.bus.rom[0xF7BE8..<0xF7D08]) == Array(original[0xF7BE8..<0xF7D08]))
+    #expect(machine.bus.rom[0xFA34C + 0x25] == maximumDepth)
     let checksum = stride(from: 4, to: original.count, by: 2).reduce(UInt32(0)) {
         $0 &+ (UInt32(machine.bus.rom[$1]) << 8 | UInt32(machine.bus.rom[$1 + 1]))
     }
@@ -68,8 +74,8 @@ import Foundation
             if disk != nil {
                 // Exercise the guest Palette Manager, not a host-side pixelControl write.
                 // Apple Universal Interfaces Palettes.h: SetDepth(gd, depth, 1, 1).
-                // 16 and 32 are the ROM-extension thousands/millions modes (4 colors dropped).
-                for depth in [4, 8, 16, 32] {
+                // Check indexed redraws both before and after the selected direct-color mode.
+                for depth in [2, 4, 8, maximumDepth, 4, 8, maximumDepth] {
                 // Inject only at a Finder event call, never inside interrupted OS code.
                 try runToGuestEventCall(&machine)
                 let stack = machine.cpu[address: 7]
@@ -112,6 +118,13 @@ import Foundation
                     #expect(bottom == 768 && right == 1024)
                 }
                 machine.cpu = before // Resume Finder at its event call.
+                if depth <= 8 {
+                    for _ in 0..<20_000_000 { try machine.step() }
+                    let frame = machine.bus.video.frame()
+                    #expect(frame.width == 1024 && frame.height == 768 && machine.bus.video.displayEnabled)
+                    #expect(Set(frame.pixels).count > 2)
+                    print("\(depth)-bit redraw: \(Set(frame.pixels).count) colors, maximum depth \(maximumDepth)")
+                }
                 if depth == 16 {
                     // Finder redraws in x555 thousands of colors. A guest/DAFB base mismatch
                     // shows undrawn VRAM where the desktop pattern belongs (row 100, x 512-639).
@@ -125,14 +138,14 @@ import Foundation
                         for pixel in frame.pixels {
                             data.append(contentsOf: [UInt8(truncatingIfNeeded: pixel >> 16), UInt8(truncatingIfNeeded: pixel >> 8), UInt8(truncatingIfNeeded: pixel)])
                         }
-                        try data.write(to: URL(fileURLWithPath: output + ".16.ppm"))
+                        try data.write(to: URL(fileURLWithPath: output + ".max\(maximumDepth).16.ppm"))
                     }
                 }
                 }
-                // Let Finder redraw at millions of colors. Rows below 512 lie past 2 MB.
+                // Let Finder redraw at the maximum depth; millions uses VRAM beyond 2 MB.
                 for _ in 0..<20_000_000 { try machine.step() }
                 let frame = machine.bus.video.frame()
-                #expect(frame.width == 1024 && frame.height == 768 && machine.bus.video.bitsPerPixel == 32)
+                #expect(frame.width == 1024 && frame.height == 768 && machine.bus.video.bitsPerPixel == maximumDepth)
                 #expect(Set(frame.pixels[(700 * 1024)...]).count > 1)
             }
             if let output = ProcessInfo.processInfo.environment["MACCLASSIC_QUADRA_FRAME"] {
@@ -141,7 +154,7 @@ import Foundation
                 for pixel in frame.pixels {
                     data.append(contentsOf: [UInt8(truncatingIfNeeded: pixel >> 16), UInt8(truncatingIfNeeded: pixel >> 8), UInt8(truncatingIfNeeded: pixel)])
                 }
-                try data.write(to: URL(fileURLWithPath: output))
+                try data.write(to: URL(fileURLWithPath: output + ".max\(maximumDepth).ppm"))
             }
             return
         }
