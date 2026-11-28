@@ -129,7 +129,13 @@ if machineName == "quadra700" {
                 }
                 recentPCs.append(machine.cpu.programCounter)
                 if recentPCs.count > 24 { recentPCs.removeFirst() }
+                let faults = machine.bus.faultCount
                 try machine.step()
+                if machine.bus.faultCount != faults, environment["MACCLASSIC_FAULT_TRACE"] != nil {
+                    print("  fault at instruction \(machine.executedInstructions) after PCs: \(recentPCs.suffix(12).map(hex).joined(separator: " "))")
+                    print("  D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "))
+                    print("  A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
+                }
             }
         } catch {
             print("Execution halted: \(error)")

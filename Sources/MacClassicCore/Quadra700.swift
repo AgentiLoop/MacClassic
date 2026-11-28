@@ -1,3 +1,4 @@
+import Foundation
 import M68K
 
 /// Quadra 700 bring-up harness, not yet a bootable machine.
@@ -56,6 +57,10 @@ public enum Quadra700BusError: Error, Equatable {
 /// bus-error signalling is not modelled. Writes to ROM are ignored.
 public struct Quadra700Bus: M68KBus {
     public static let ramSize = bankASize + bankBSize
+    /// MACCLASSIC_FAULT_TRACE=1 prints every bus error (bring-up diagnostic).
+    static let traceFaults = ProcessInfo.processInfo.environment["MACCLASSIC_FAULT_TRACE"] != nil
+    /// Number of bus errors signalled so far (diagnostic).
+    public private(set) var faultCount = 0
     /// Bank A: 4 MiB soldered. Bank B: four 8 MiB SIMMs. Each bank decodes a 64 MiB
     /// window (Quadra 900 Developer Note: "Each bank of main RAM occupies 64 MB of
     /// physical address space") and, as an assumption, repeats its contents across it.
@@ -257,6 +262,8 @@ public struct Quadra700Bus: M68KBus {
         if let index = ramIndex(address) { return ram[index] }
         // RAM space past the two banks reads 0 (MAME default for unmapped space).
         if address < 0x4000_0000 { return 0 }
+        faultCount += 1
+        if Self.traceFaults { print(String(format: "BUS ERROR read  $%08X", address)) }
         throw Quadra700BusFault(faultAddress: address, faultIsWrite: false)
     }
 
@@ -270,6 +277,8 @@ public struct Quadra700Bus: M68KBus {
             return
         }
         if address < 0x4000_0000 { return }
+        faultCount += 1
+        if Self.traceFaults { print(String(format: "BUS ERROR write $%08X = %02X", address, value)) }
         throw Quadra700BusFault(faultAddress: address, faultIsWrite: true)
     }
 
