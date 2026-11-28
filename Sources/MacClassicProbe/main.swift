@@ -117,7 +117,10 @@ if machineName == "quadra700" {
             exit(1)
         }
         print("Instruction limit reached; boot success is not implied.")
-        print("PC=\(hex(machine.cpu.programCounter)) instructions=\(machine.executedInstructions) overlay=\(machine.bus.overlayEnabled)")
+        print("PC=\(hex(machine.cpu.programCounter)) SR=\(hex(UInt32(machine.cpu.statusRegister))) instructions=\(machine.executedInstructions) overlay=\(machine.bus.overlayEnabled)")
+        print("D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "))
+        print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
+        print("Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
         exit(0)
     } catch {
         print("Unable to load Quadra 700: \(error). A 1 MiB Quadra 700 ROM is required; the Classic ROM is not compatible.")
