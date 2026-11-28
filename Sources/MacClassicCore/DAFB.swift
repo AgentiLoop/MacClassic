@@ -236,6 +236,46 @@ public struct DAFB: Equatable, Sendable {
         clockRegisters[(offset >> 4) & 15] = value & 0xF
     }
 
+    /// The visible frame as R, G, B, 255 bytes (`width * 4` per row) written into `buffer`,
+    /// which is resized only when the geometry changes. Same pixels as `frame()`, without
+    /// allocating a pixel array or range-checking every VRAM access through `readVRAM`.
+    public func renderRGBA(into buffer: inout [UInt8]) -> (width: Int, height: Int) {
+        let width = min(width, 2048), height = min(height, 2048)
+        guard displayEnabled, width > 0, height > 0 else { return (0, 0) }
+        if buffer.count != width * height * 4 { buffer = [UInt8](repeating: 255, count: width * height * 4) }
+        let bits = bitsPerPixel, start = Int(base), row = rowBytes, capacity = vramCapacity
+        vram.withUnsafeBufferPointer { vram in
+            palette.withUnsafeBufferPointer { palette in
+                buffer.withUnsafeMutableBufferPointer { out in
+                    func byte(_ offset: Int) -> UInt32 { offset < capacity ? UInt32(vram[offset]) : 0 }
+                    var o = 0
+                    for y in 0..<height {
+                        let line = start + y * row
+                        for x in 0..<width {
+                            let color: UInt32
+                            if bits == 32 {
+                                let p = line + x * 4
+                                color = byte(p + 1) << 16 | byte(p + 2) << 8 | byte(p + 3)
+                            } else if bits == 16 {
+                                let p = byte(line + x * 2) << 8 | byte(line + x * 2 + 1)
+                                color = (p >> 10 & 0x1F) << 19 | (p >> 5 & 0x1F) << 11 | (p & 0x1F) << 3
+                            } else {
+                                let bit = x * bits
+                                color = palette[Int(byte(line + bit / 8) >> UInt32(8 - bits - bit % 8)) & ((1 << bits) - 1)]
+                            }
+                            out[o] = UInt8(truncatingIfNeeded: color >> 16)
+                            out[o + 1] = UInt8(truncatingIfNeeded: color >> 8)
+                            out[o + 2] = UInt8(truncatingIfNeeded: color)
+                            out[o + 3] = 255
+                            o += 4
+                        }
+                    }
+                }
+            }
+        }
+        return (width, height)
+    }
+
     /// Renders the visible frame as 0xRRGGBB pixels (MAME screen_update).
     public func frame() -> (width: Int, height: Int, pixels: [UInt32]) {
         let width = min(width, 2048), height = min(height, 2048)

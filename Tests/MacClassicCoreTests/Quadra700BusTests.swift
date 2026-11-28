@@ -73,6 +73,34 @@ import Foundation
     #expect(frame.pixels[1] == 0)
 }
 
+@Test(arguments: [UInt32(0x00), 0x08, 0x10, 0x18, 0x1C, 0x1E])
+func quadra700RGBARenderMatchesFrame(pixelControl: UInt32) throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    if pixelControl == 0x1E { bus.video.monitor = .rgb1024x768 } // x555 needs the extension
+    try bus.writeLong(256, at: 0xF980_0008)
+    try bus.writeLong(pixelControl, at: 0xF980_0220)
+    try bus.writeLong(0, at: 0xF980_0140)
+    try bus.writeLong(1024, at: 0xF980_0144)
+    try bus.writeLong(0, at: 0xF980_015C)
+    try bus.writeLong(1536, at: 0xF980_0160)
+    try bus.writeLong(0, at: 0xF980_0100)
+    try bus.writeLong(0, at: 0xF980_0200)
+    for index in 0..<768 { try bus.writeLong(UInt32(index * 37 & 0xFF), at: 0xF980_0210) }
+    var seed: UInt32 = 1
+    for offset in stride(from: 0, to: bus.video.vramCapacity, by: 7) {
+        seed = seed &* 1_103_515_245 &+ 12_345
+        try bus.writeByte(UInt8(truncatingIfNeeded: seed >> 16), at: DAFB.vramBase + UInt32(offset))
+    }
+    let frame = bus.video.frame()
+    var bytes: [UInt8] = []
+    let size = bus.video.renderRGBA(into: &bytes)
+    #expect(size.width == frame.width && size.height == frame.height && frame.width > 0)
+    let expected: [UInt8] = frame.pixels.flatMap { (pixel: UInt32) -> [UInt8] in
+        [UInt8(truncatingIfNeeded: pixel >> 16), UInt8(truncatingIfNeeded: pixel >> 8), UInt8(truncatingIfNeeded: pixel), 255]
+    }
+    #expect(bytes == expected)
+}
+
 @Test(arguments: [false, true]) func quadra700ROMSelects1024Monitor(thousands: Bool) throws {
     guard let path = ProcessInfo.processInfo.environment["MACCLASSIC_QUADRA_ROM"] else { return }
     let original = Array(try Data(contentsOf: URL(fileURLWithPath: path)))
