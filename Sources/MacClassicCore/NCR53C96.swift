@@ -43,7 +43,7 @@ public struct NCR53C96: Equatable, Sendable {
         guard dmaCommand else { return false }
         if pendingSelection != nil { return transferCounter > 0 && fifo.count < 16 }
         guard let phase else { return false }
-        if phase == .dataIn { return !fifo.isEmpty || (!dataIn.isEmpty && transferCounter > 0) }
+        if phase == .dataIn { return !fifo.isEmpty }
         if phase == .dataOut { return statusBits & 0x10 == 0 }
         return false
     }
@@ -238,8 +238,11 @@ public struct NCR53C96: Equatable, Sendable {
         switch phase {
         case .dataIn:
             if dmaCommand {
-                if dataIn.isEmpty { completeDMA() }
-                return // bytes move as the host reads the DMA port
+                // Asynchronous data-in: the counter decrements as bytes enter the FIFO
+                // (MAME RECV_WAIT_SETTLE); the host drains it through the DMA port.
+                fillFIFO()
+                finishDMAIfDrained()
+                return
             }
             if let byte = dataIn.popFirst() { fifo.append(byte) }
             if dataIn.isEmpty { phase = .status }
@@ -272,20 +275,27 @@ public struct NCR53C96: Equatable, Sendable {
         }
     }
 
-    private mutating func completeDMA() {
-        statusBits |= 0x10
-        if dataIn.isEmpty && fifo.isEmpty && phase == .dataIn { phase = .status }
+    private mutating func fillFIFO() {
+        while dmaCommand, phase == .dataIn, transferCounter > 0, fifo.count < 16, let byte = dataIn.popFirst() {
+            fifo.append(byte)
+            transferCounter -= 1
+            if transferCounter == 0 { statusBits |= 0x10 }
+        }
+    }
+
+    /// Bus service once the counter expired (or the target left data-in) and the FIFO is empty.
+    private mutating func finishDMAIfDrained() {
+        guard dmaCommand, phase == .dataIn, fifo.isEmpty, transferCounter == 0 || dataIn.isEmpty else { return }
+        if dataIn.isEmpty { phase = .status }
+        dmaCommand = false
         interruptStatus |= 0x10
     }
 
-    /// Pseudo-DMA read of one data-in byte.
+    /// Pseudo-DMA read of one data-in byte from the FIFO.
     public mutating func readDMA() -> UInt8 {
-        let byte: UInt8
-        if !fifo.isEmpty { byte = fifo.removeFirst() } else { byte = dataIn.popFirst() ?? 0 }
-        if dmaCommand && phase == .dataIn && transferCounter > 0 {
-            transferCounter -= 1
-            if transferCounter == 0 || (dataIn.isEmpty && fifo.isEmpty) { completeDMA() }
-        }
+        let byte = fifo.isEmpty ? 0 : fifo.removeFirst()
+        fillFIFO()
+        finishDMAIfDrained()
         return byte
     }
 
