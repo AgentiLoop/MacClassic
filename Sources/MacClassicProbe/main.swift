@@ -78,11 +78,13 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|800x600|1024x768] [--snapshot path.png]")
+    print("Usage: MacClassicProbe <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|800x600|1024x768] [--snapshot path.png]")
     exit(2)
 }
-guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit > 0 else {
-    print("Instruction limit must be a positive integer.")
+let defaultLimit = machineName == "quadra700" && display ? "0" : "100000"
+guard let limit = Int(positional.count == 2 ? positional[1] : defaultLimit),
+      limit > 0 || (limit == 0 && machineName == "quadra700") else {
+    print("Instruction limit must be positive, or 0 for unlimited Quadra execution.")
     exit(2)
 }
 
@@ -122,7 +124,7 @@ if machineName == "quadra700" {
             if watch != nil { print("Watch hits: \(watchHits)") }
         }
         do {
-            for _ in 0..<limit {
+            while limit == 0 || machine.executedInstructions < UInt64(limit) {
                 if let watch, watch.contains(machine.cpu.programCounter) {
                     watchHits += 1
                     if watchHits <= 40 { print("WATCH PC=\(hex(machine.cpu.programCounter)) D0=\(hex(machine.cpu[data: 0])) A0=\(hex(machine.cpu[address: 0])) at \(machine.executedInstructions)") }
