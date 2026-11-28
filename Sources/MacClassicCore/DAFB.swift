@@ -8,6 +8,10 @@
 public struct DAFB: Equatable, Sendable {
     public static let vramBase: UInt32 = 0xF900_0000
     public static let vramSize = 2 * 1024 * 1024
+    /// Emulator extension: the 1024x768 ROM patch adds a millions-of-colors mode that needs
+    /// 3 MB (4096-byte rows), so that monitor gets 4 MB, double the real DAFB maximum.
+    public static let extendedVRAMSize = 4 * 1024 * 1024
+    public var vramCapacity: Int { monitor == .rgb1024x768 ? Self.extendedVRAMSize : Self.vramSize }
     public static let registerBase: UInt32 = 0xF980_0000
     public static let monitorSense: UInt8 = 6
     public enum Monitor: Sendable {
@@ -16,7 +20,7 @@ public struct DAFB: Equatable, Sendable {
     }
     public var monitor: Monitor = .hiRes640x480
 
-    public private(set) var vram = [UInt8](repeating: 0, count: vramSize)
+    public private(set) var vram = [UInt8](repeating: 0, count: extendedVRAMSize)
     public private(set) var base: UInt32 = 0
     public private(set) var stride: UInt32 = 1024
     public private(set) var config: UInt32 = 0
@@ -82,9 +86,9 @@ public struct DAFB: Equatable, Sendable {
 
     // MARK: VRAM
 
-    public func readVRAM(_ offset: Int) -> UInt8 { offset < Self.vramSize ? vram[offset] : 0 }
+    public func readVRAM(_ offset: Int) -> UInt8 { offset >= 0 && offset < vramCapacity ? vram[offset] : 0 }
     public mutating func writeVRAM(_ value: UInt8, at offset: Int) {
-        if offset < Self.vramSize { vram[offset] = value }
+        if offset >= 0 && offset < vramCapacity { vram[offset] = value }
     }
 
     // MARK: Registers (offset relative to $F9800000, 0–$3FF)

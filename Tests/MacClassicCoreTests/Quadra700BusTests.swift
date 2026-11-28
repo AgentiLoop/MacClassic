@@ -67,7 +67,9 @@ import Foundation
             print("ROM selected 1024x768 at \(machine.executedInstructions) instructions; depth \(machine.bus.video.bitsPerPixel), row bytes \(machine.bus.video.rowBytes)")
             if disk != nil {
                 // Exercise the guest Palette Manager, not a host-side pixelControl write.
-                // Apple Universal Interfaces Palettes.h: SetDepth(gd, 8, 1, 1).
+                // Apple Universal Interfaces Palettes.h: SetDepth(gd, depth, 1, 1).
+                // 32 is the ROM-extension millions mode backed by the extended VRAM.
+                for depth in [8, 32] {
                 // Inject only at a Finder event call, never inside interrupted OS code.
                 try runToGuestEventCall(&machine)
                 let stack = machine.cpu[address: 7]
@@ -78,7 +80,7 @@ import Foundation
                     let handle = try memory.readLong(at: 0x08A4)
                     try memory.writeWord(0xFFFF, at: stack - 2) // OSErr result
                     try memory.writeLong(handle, at: stack - 6)
-                    try memory.writeWord(8, at: stack - 8)
+                    try memory.writeWord(UInt16(depth), at: stack - 8)
                     try memory.writeWord(1, at: stack - 10)
                     try memory.writeWord(1, at: stack - 12)
                     for (index, word): (Int, UInt16) in [0x303C, 0x0A13, 0xAAA2].enumerated() {
@@ -87,12 +89,12 @@ import Foundation
                 }
                 machine.cpu[address: 7] = stack - 12
                 machine.cpu.programCounter = code
-                for _ in 0..<5_000_000 {
+                for _ in 0..<40_000_000 {
                     try machine.step()
                     if machine.cpu.programCounter == code + 6 { break }
                 }
                 #expect(machine.cpu.programCounter == code + 6)
-                #expect(machine.bus.video.bitsPerPixel == 8)
+                #expect(machine.bus.video.bitsPerPixel == depth)
                 // Universal Interfaces Quickdraw.h: MainDevice at $08A4, gdRect at +34.
                 let cpu = machine.cpu
                 try withUnsafeMutablePointer(to: &machine.bus) { base in
@@ -104,11 +106,18 @@ import Foundation
                     #expect(try memory.readWord(at: stack - 2) == 0)
                     let pixmapHandle = try memory.readLong(at: device + 22)
                     let pixmap = try memory.readLong(at: pixmapHandle)
-                    #expect(try memory.readWord(at: pixmap + 32) == 8)
+                    #expect(try memory.readWord(at: pixmap + 32) == depth)
                     print("Guest GDevice bounds: \(right)x\(bottom)")
-                    print("Guest SetDepth result: \(base.pointee.video.bitsPerPixel)bpp")
+                    print("Guest SetDepth result: \(base.pointee.video.bitsPerPixel)bpp, result \(try memory.readWord(at: stack - 2)), PixMap \(try memory.readWord(at: pixmap + 32)), rowBytes \(try memory.readWord(at: pixmap + 4) & 0x3FFF), DAFB base \(base.pointee.video.base) stride \(base.pointee.video.rowBytes)")
                     #expect(bottom == 768 && right == 1024)
                 }
+                machine.cpu = before // Resume Finder at its event call.
+                }
+                // Let Finder redraw at millions of colors. Rows below 512 lie past 2 MB.
+                for _ in 0..<20_000_000 { try machine.step() }
+                let frame = machine.bus.video.frame()
+                #expect(frame.width == 1024 && frame.height == 768 && machine.bus.video.bitsPerPixel == 32)
+                #expect(Set(frame.pixels[(700 * 1024)...]).count > 1)
             }
             if let output = ProcessInfo.processInfo.environment["MACCLASSIC_QUADRA_FRAME"] {
                 let frame = machine.bus.video.frame()
@@ -122,6 +131,16 @@ import Foundation
         }
     }
     Issue.record("ROM did not select 1024x768: \(machine.bus.video.width)x\(machine.bus.video.height)")
+}
+
+@Test func quadra700ExtendedVRAMOnlyForExperimentalMonitor() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    // Stock DAFB: 2 MB, so the third megabyte bus-errors.
+    #expect(throws: Quadra700BusFault(faultAddress: 0xF920_0000, faultIsWrite: false)) { try bus.readByte(at: 0xF920_0000) }
+    bus.video.monitor = .rgb1024x768
+    try bus.writeLong(0xCAFE_F00D, at: 0xF93F_FFFC)
+    #expect(try bus.readLong(at: 0xF93F_FFFC) == 0xCAFE_F00D)
+    #expect(bus.video.vramCapacity == 4 * 1024 * 1024)
 }
 
 @Test func quadra700RejectsUnverifiedVideoROM() {
