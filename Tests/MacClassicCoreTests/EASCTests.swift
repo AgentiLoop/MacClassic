@@ -3,6 +3,21 @@ import Testing
 @testable import MacClassicCore
 @testable import M68K
 
+/// Runs until the guest is about to execute _GetNextEvent or _WaitNextEvent, a clean
+/// application-level point at which a test may temporarily borrow the CPU.
+func runToGuestEventCall(_ machine: inout Quadra700) throws {
+    for _ in 0..<50_000_000 {
+        let cpu = machine.cpu
+        let opcode = try withUnsafeMutablePointer(to: &machine.bus) { base in
+            var memory = MC68040TranslatingBus(base: base, cpu: cpu, supervisor: true)
+            return try memory.readWord(at: cpu.programCounter)
+        }
+        if !cpu.isStopped && (opcode == 0xA860 || opcode == 0xA970) { return }
+        try machine.step()
+    }
+    Issue.record("Guest did not reach an event call")
+}
+
 @Test func eascStereoPCMAndFractionalClock() {
     var chip = EASC()
     chip.write(1, to: 0x801)
@@ -99,11 +114,7 @@ import Testing
         if instruction == 140_000_000 { machine.bus.adb.key(0x24, down: true) }
         if instruction == 141_000_000 { machine.bus.adb.key(0x24, down: false) }
     }
-    for _ in 0..<2_000_000 {
-        if !machine.cpu.isStopped && machine.cpu.statusRegister & 0x0700 == 0 { break }
-        try machine.step()
-    }
-    #expect(!machine.cpu.isStopped && machine.cpu.statusRegister & 0x0700 == 0)
+    try runToGuestEventCall(&machine)
     _ = machine.bus.easc.drainAudio()
     let before = machine.cpu
     let stack = before[address: 7], code = stack - 64

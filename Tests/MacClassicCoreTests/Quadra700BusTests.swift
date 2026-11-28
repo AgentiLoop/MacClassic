@@ -68,6 +68,8 @@ import Foundation
             if disk != nil {
                 // Exercise the guest Palette Manager, not a host-side pixelControl write.
                 // Apple Universal Interfaces Palettes.h: SetDepth(gd, 8, 1, 1).
+                // Inject only at a Finder event call, never inside interrupted OS code.
+                try runToGuestEventCall(&machine)
                 let stack = machine.cpu[address: 7]
                 let code = stack - 64
                 let before = machine.cpu
