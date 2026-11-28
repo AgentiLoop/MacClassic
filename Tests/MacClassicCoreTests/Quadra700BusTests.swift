@@ -155,12 +155,13 @@ import Foundation
     #expect(throws: Quadra700BusFault(faultAddress: 0xFEFF_FFFF, faultIsWrite: false)) { try bus.readByte(at: 0xFEFF_FFFF) }
 }
 
-@Test func quadra700SilentEASCIdentifiesItself() throws {
+@Test func quadra700EASCIdentifiesItselfAndClocksEmptyFIFOs() throws {
     var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
     #expect(try bus.readByte(at: 0x50F1_4800) == 0xB0)
     #expect(try bus.readByte(at: 0x5001_4807) == 3)
     try bus.writeByte(1, at: 0x5001_4801)
     #expect(try bus.readByte(at: 0x5001_4801) == 1)
+    for _ in 0..<69 { bus.tickVIAs() }
     #expect(try bus.readByte(at: 0x5001_4804) & 0x0F == 0x0F)
     #expect(try bus.readByte(at: 0x5001_5000) == 0xFF)
 }
