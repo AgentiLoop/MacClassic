@@ -120,6 +120,8 @@ if machineName == "quadra700" {
             exit(1)
         }
         print("Instruction limit reached; boot success is not implied.")
+        let pc = machine.cpu.programCounter &- 16
+        print("Code @\(hex(pc)) (physical): " + (0..<16).map { String(format: "%04X", (try? machine.bus.readWord(at: pc &+ UInt32($0 * 2))) ?? 0) }.joined(separator: " "))
         print("PC=\(hex(machine.cpu.programCounter)) SR=\(hex(UInt32(machine.cpu.statusRegister))) instructions=\(machine.executedInstructions) overlay=\(machine.bus.overlayEnabled)")
         print("D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "))
         print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
