@@ -144,7 +144,8 @@ if machineName == "quadra700" {
                     if watchHits <= 40 { print("WATCH PC=\(hex(machine.cpu.programCounter)) D0=\(hex(machine.cpu[data: 0])) A0=\(hex(machine.cpu[address: 0])) at \(machine.executedInstructions)") }
                 }
                 recentPCs.append(machine.cpu.programCounter)
-                if recentPCs.count > 24 { recentPCs.removeFirst() }
+                // Trim in batches: removing the oldest entry every instruction shifts the array.
+                if recentPCs.count > 4096 { recentPCs.removeFirst(recentPCs.count - 24) }
                 let faults = machine.bus.faultCount
                 try machine.step()
                 if machine.bus.faultCount != faults, environment["MACCLASSIC_FAULT_TRACE"] != nil {
@@ -158,7 +159,7 @@ if machineName == "quadra700" {
             print("PC=\(hex(machine.cpu.programCounter)) SR=\(hex(UInt32(machine.cpu.statusRegister))) instructions=\(machine.executedInstructions) overlay=\(machine.bus.overlayEnabled)")
             print("D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "))
             print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
-            print("VBR=\(hex(machine.cpu.vectorBaseRegister)) Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
+            print("VBR=\(hex(machine.cpu.vectorBaseRegister)) Recent PCs: \(recentPCs.suffix(24).map(hex).joined(separator: " "))")
             if let snapshot { try? saveQuadraScreen(machine.bus.video, to: snapshot) }
             finishDiagnostics()
             exit(1)
@@ -169,7 +170,7 @@ if machineName == "quadra700" {
         print("PC=\(hex(machine.cpu.programCounter)) SR=\(hex(UInt32(machine.cpu.statusRegister))) instructions=\(machine.executedInstructions) overlay=\(machine.bus.overlayEnabled)")
         print("D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "))
         print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
-        print("Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
+        print("Recent PCs: \(recentPCs.suffix(24).map(hex).joined(separator: " "))")
         if let snapshot { try saveQuadraScreen(machine.bus.video, to: snapshot) }
         finishDiagnostics()
         exit(0)
