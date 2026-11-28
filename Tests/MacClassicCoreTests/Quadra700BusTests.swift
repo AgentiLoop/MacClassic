@@ -60,3 +60,11 @@ import Testing
     #expect(try bus.readByte(at: UInt32(Quadra700Bus.ramSize - 1)) == 0x11)
     #expect(try bus.readByte(at: UInt32(Quadra700Bus.ramSize)) == 0)
 }
+
+@Test func quadra700SCCRegistersReachChannelsOnTheUpperLane() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    try bus.writeByte(0x02, at: 0x50F0_C000) // channel B control: select WR2
+    try bus.writeByte(0x5A, at: 0x50F0_C000) // interrupt vector
+    #expect(bus.scc.vector == 0x5A)
+    #expect(try bus.readByte(at: 0x5000_C001) == 0)
+}
