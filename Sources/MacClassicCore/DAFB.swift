@@ -50,8 +50,13 @@ public struct DAFB: Equatable, Sendable {
     public init() {}
 
     public var interruptRequested: Bool { interruptStatus != 0 }
-    /// Bits per pixel from the AC842 pixel bus control (1, 2, 4, 8 or 32 for 24-bit).
+    /// Bits per pixel from the AC842 pixel bus control (1, 2, 4, 8, AC842a 16, or 32 for 24-bit).
     public var bitsPerPixel: Int {
+        // Emulator extension for the 1024x768 monitor: the ROM's 16-bit mode programs pixel
+        // bus control $BE, x555 on a Quadra 950's AC842a once its PCBR1 holds $C0 (MAME
+        // dafb_q950_device). The Quadra 700's AC842 has no 16-bit mode and the System's DAFB
+        // driver never writes PCBR1 here, so take bits 1-4 all set as x555 directly.
+        if monitor == .rgb1024x768 && pixelControl & 0x1E == 0x1E { return 16 }
         switch pixelControl & 0x1C {
         case 0x08: return 2
         case 0x10: return 4
@@ -245,6 +250,10 @@ public struct DAFB: Equatable, Sendable {
                 if bits == 32 {
                     let o = line + x * 4
                     color = UInt32(readVRAM(o + 1)) << 16 | UInt32(readVRAM(o + 2)) << 8 | UInt32(readVRAM(o + 3))
+                } else if bits == 16 {
+                    let o = line + x * 2
+                    let p = UInt32(readVRAM(o)) << 8 | UInt32(readVRAM(o + 1))
+                    color = (p >> 10 & 0x1F) << 19 | (p >> 5 & 0x1F) << 11 | (p & 0x1F) << 3
                 } else {
                     let bit = x * bits
                     let byte = readVRAM(line + bit / 8)

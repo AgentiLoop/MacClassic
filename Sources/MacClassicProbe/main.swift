@@ -96,7 +96,7 @@ if machineName == "quadra700" {
         let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
         var machine = try Quadra700(rom: rom, monitor: resolution == "1024x768" ? .rgb1024x768 : .hiRes640x480)
         if resolution == "1024x768" {
-            print("Experimental 1024x768: ROM patched in memory only; color two-page timing retained, 4 MB emulated VRAM adds millions of colors (thousands removed). Not a stock Quadra monitor mode.")
+            print("Experimental 1024x768: ROM patched in memory only; color two-page timing retained, 4 MB emulated VRAM adds thousands and millions of colors (4 colors removed). Not a stock Quadra monitor mode.")
         }
         if let diskPath {
             let url = URL(fileURLWithPath: diskPath)

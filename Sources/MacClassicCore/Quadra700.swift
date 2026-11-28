@@ -22,7 +22,7 @@ public struct Quadra700 {
 
     /// Opt-in emulator extension: reduce the color two-page PixMaps to 1024x768.
     /// Keep the original timing (and the 1-8 bit row strides); DAFB exposes the smaller
-    /// visible raster. `addMillionsMode` adds 32-bit color using the extended VRAM.
+    /// visible raster. `addMillionsMode` adds thousands and millions using the extended VRAM.
     /// Only the verified 420DBFF3 ROM is supported, and the caller's ROM is never modified.
     static func prepareROM(_ original: [UInt8], monitor: DAFB.Monitor) throws -> [UInt8] {
         guard monitor == .rgb1024x768 else { return original }
@@ -31,7 +31,7 @@ public struct Quadra700 {
             throw Quadra700BusError.unsupportedVideoROM
         }
         var patched = original
-        // Color two-page vpBounds for the 1, 2, 4, 8 and 16-bit (now 32-bit) declaration resources.
+        // Color two-page vpBounds for the 1, 2 (thousands, below), 4, 8 and 16-bit (millions) VPBlocks.
         for offset in [0xF91BA, 0xF974C, 0xF9C82, 0xFA0FE, 0xFA356] {
             patched[offset + 4] = 3
             patched[offset + 5] = 0
@@ -66,28 +66,51 @@ public struct Quadra700 {
         return patched
     }
 
-    /// Turns the 2 MB color two-page sResource's (ID 239) thousands-of-colors mode $84 into
-    /// millions of colors, backed by the emulator's 4 MB VRAM. Its VPBlock ($FA34C, used
-    /// only by this mode list) takes the 640x480 millions mode's base 0, 4096-byte rows,
-    /// 32-bit pixels and 8-bit components; MinorLength ($F6ECE, used only by ID 239) grows
-    /// to 3 MB. Relocating the list to add a sixth mode instead would push the whole-ROM
-    /// checksum past what the zero padding can compensate (negative offsets).
+    /// Turns the 2 MB color two-page sResource (ID 239) into 1, 4, 8, 16 and 32-bit modes,
+    /// dropping 4 colors (2-bit) so thousands and millions both fit in the five existing
+    /// mode slots (a sixth would need relocation, which breaks the whole-ROM checksum).
+    /// Millions is backed by the emulator's 4 MB VRAM: the 16-bit VPBlock ($FA34C, used only
+    /// by mode list $FA33C) takes base 0, 4096-byte rows, 32-bit pixels and 8-bit components,
+    /// and MinorLength ($F6ECE, used only by ID 239) grows to 3 MB. Thousands moves to the
+    /// freed 2-bit mode list ($F9488) with a copy of the stock 16-bit VPBlock.
     static func addMillionsMode(_ rom: inout [UInt8]) {
+        func point(_ entry: Int, at target: Int) {
+            for byte in 1...3 { rom[entry + byte] = UInt8(truncatingIfNeeded: (target - entry) >> (24 - byte * 8)) }
+        }
+        // Thousands: stock 16-bit VPBlock (bounds already 1024x768) into the 2-bit slot's
+        // VPBlock ($F9742), and that mode list's device type ($F9490) becomes direct (2).
+        rom.replaceSubrange(0xF9742..<0xF9742 + 0x32, with: Array(rom[0xFA34C..<0xFA34C + 0x32]))
+        rom[0xF9493] = 2
+        // Like millions, start at the 8-bit mode's base: VPBlock base offset 0 (stock -$400)
+        // with 2048-byte rows (stock 2304), so the guest and DAFB agree on the first pixel.
+        rom.replaceSubrange(0xF9742 + 4..<0xF9742 + 10, with: [0, 0, 0, 0, 0x08, 0x00])
+        // ID 239 modes $81, $82, $83 -> the 4-bit, 8-bit and new 16-bit mode lists.
+        point(0xF6850, at: 0xF99BE)
+        point(0xF6854, at: 0xF9EC4)
+        point(0xF6858, at: 0xF9488)
         let block = 0xFA34C
         rom.replaceSubrange(block + 4..<block + 10, with: [0, 0, 0, 0, 0x10, 0x00]) // base, rowBytes
         rom.replaceSubrange(block + 0x24..<block + 0x26, with: [0, 32])             // pixelSize
         rom.replaceSubrange(block + 0x28..<block + 0x2A, with: [0, 8])              // cmpSize
         rom.replaceSubrange(0xF6ECE..<0xF6ED2, with: [0x00, 0x30, 0x00, 0x00])
         // The Quadra 700 boots with the 1 MB-style ID 207 (no mode $84); point its slot
-        // directory entry ($F59C0) at ID 239's list ($F6828) so the new mode is offered.
+        // directory entry ($F59C0) at ID 239's list ($F6828) so the new modes are offered.
         rom.replaceSubrange(0xF59C1..<0xF59C4, with: [0x00, 0x0E, 0x68])
         // The DAFB driver programs the hardware from the per-sResource table that the $7E
         // directory ($F75DC) names by sResource ID: point ID 207's entry ($F7618) at ID 239's
-        // five-mode table ($F7BD0), and give that table's fifth block ($F7D08: DAFB base,
-        // stride, ..., trailing base offset) the 8-bit mode's base and 4096-byte rows.
+        // five-mode table ($F7BD0). Its 72-byte blocks (from $F7BE8, one per mode) shift
+        // down to follow the modes (4, 8, 16-bit), and the fifth ($F7D08: DAFB base,
+        // stride, ..., trailing base offset) gets the 8-bit mode's base and 4096-byte rows.
         rom.replaceSubrange(0xF7619..<0xF761C, with: [0x00, 0x05, 0xB8])
+        rom.replaceSubrange(0xF7C30..<0xF7C30 + 3 * 72, with: Array(rom[0xF7C78..<0xF7C78 + 3 * 72]))
+        // Thousands block ($F7CC0, the stock 16-bit one): 8-bit base 7, 2048-byte rows, offset 0.
+        rom.replaceSubrange(0xF7CC0..<0xF7CC6, with: [0x00, 0x07, 0x00, 0x00, 0x02, 0x00])
+        rom.replaceSubrange(0xF7D04..<0xF7D08, with: [0, 0, 0, 0])
         rom.replaceSubrange(0xF7D08..<0xF7D0E, with: [0x00, 0x07, 0x00, 0x00, 0x04, 0x00])
         rom.replaceSubrange(0xF7D4C..<0xF7D50, with: [0, 0, 0, 0])
+        // Pixel bus control ($F7D38): 24-bit $DC (as 4-bit $D0, 8-bit $D8) instead of the
+        // 16-bit mode's $BE, which DAFB decodes as x555 for this monitor.
+        rom[0xF7D39] = 0xDC
     }
 
     public mutating func reset() throws {

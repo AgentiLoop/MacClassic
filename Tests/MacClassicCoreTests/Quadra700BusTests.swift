@@ -68,8 +68,8 @@ import Foundation
             if disk != nil {
                 // Exercise the guest Palette Manager, not a host-side pixelControl write.
                 // Apple Universal Interfaces Palettes.h: SetDepth(gd, depth, 1, 1).
-                // 32 is the ROM-extension millions mode backed by the extended VRAM.
-                for depth in [8, 32] {
+                // 16 and 32 are the ROM-extension thousands/millions modes (4 colors dropped).
+                for depth in [4, 8, 16, 32] {
                 // Inject only at a Finder event call, never inside interrupted OS code.
                 try runToGuestEventCall(&machine)
                 let stack = machine.cpu[address: 7]
@@ -112,6 +112,22 @@ import Foundation
                     #expect(bottom == 768 && right == 1024)
                 }
                 machine.cpu = before // Resume Finder at its event call.
+                if depth == 16 {
+                    // Finder redraws in x555 thousands of colors. A guest/DAFB base mismatch
+                    // shows undrawn VRAM where the desktop pattern belongs (row 100, x 512-639).
+                    for _ in 0..<20_000_000 { try machine.step() }
+                    let frame = machine.bus.video.frame()
+                    #expect(frame.width == 1024 && frame.height == 768 && machine.bus.video.bitsPerPixel == 16)
+                    #expect(Set(frame.pixels[(700 * 1024)...]).count > 1)
+                    #expect(Set(frame.pixels[(100 * 1024 + 512)..<(100 * 1024 + 640)]) == [0x606060, 0xA0A0A0])
+                    if let output = ProcessInfo.processInfo.environment["MACCLASSIC_QUADRA_FRAME"] {
+                        var data = Data("P6\n\(frame.width) \(frame.height)\n255\n".utf8)
+                        for pixel in frame.pixels {
+                            data.append(contentsOf: [UInt8(truncatingIfNeeded: pixel >> 16), UInt8(truncatingIfNeeded: pixel >> 8), UInt8(truncatingIfNeeded: pixel)])
+                        }
+                        try data.write(to: URL(fileURLWithPath: output + ".16.ppm"))
+                    }
+                }
                 }
                 // Let Finder redraw at millions of colors. Rows below 512 lie past 2 MB.
                 for _ in 0..<20_000_000 { try machine.step() }
