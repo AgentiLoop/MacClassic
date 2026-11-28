@@ -29,6 +29,7 @@ var diskPath: String?
 var writableDisk = false
 var machineName = "classic"
 var resolution: String?
+var maximumColors: Quadra700.MaximumColors?
 var index = 0
 while index < arguments.count {
     switch arguments[index] {
@@ -40,6 +41,12 @@ while index < arguments.count {
         }
         machineName = arguments[index]
     case "--display": display = true
+    case "--thousands", "--millions":
+        guard maximumColors == nil else {
+            print("Choose only one of --thousands or --millions.")
+            exit(2)
+        }
+        maximumColors = arguments[index] == "--thousands" ? .thousands : .millions
     case "--resolution":
         index += 1
         guard index < arguments.count, ["512x342", "640x480", "800x600", "1024x768"].contains(arguments[index]) else {
@@ -76,13 +83,18 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--snapshot path.png]")
+    print("Usage: MacClassicProbe <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--snapshot path.png]")
     exit(2)
 }
 let defaultLimit = machineName == "quadra700" && display ? "0" : "100000"
 guard let limit = Int(positional.count == 2 ? positional[1] : defaultLimit),
       limit > 0 || (limit == 0 && machineName == "quadra700") else {
     print("Instruction limit must be positive, or 0 for unlimited Quadra execution.")
+    exit(2)
+}
+
+if maximumColors != nil && (machineName != "quadra700" || resolution != "1024x768") {
+    print("--thousands and --millions require --machine quadra700 --resolution 1024x768.")
     exit(2)
 }
 
@@ -94,9 +106,10 @@ if machineName == "quadra700" {
     }
     do {
         let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
-        var machine = try Quadra700(rom: rom, monitor: resolution == "1024x768" ? .rgb1024x768 : .hiRes640x480)
+        var machine = try Quadra700(rom: rom, monitor: resolution == "1024x768" ? .rgb1024x768 : .hiRes640x480,
+                                   maximumColors: maximumColors ?? .millions)
         if resolution == "1024x768" {
-            print("Experimental 1024x768: ROM patched in memory only; color two-page timing retained, 4 MB emulated VRAM adds thousands and millions of colors (4 colors removed). Not a stock Quadra monitor mode.")
+            print("Experimental 1024x768: in-memory ROM patch, 4 MB VRAM; black & white, 4, 16, 256 colors and \(maximumColors == .thousands ? "thousands" : "millions"). The other direct-color depth is not advertised. Not a stock Quadra monitor mode.")
         }
         if let diskPath {
             let url = URL(fileURLWithPath: diskPath)
