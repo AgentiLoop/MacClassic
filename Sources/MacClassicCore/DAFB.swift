@@ -11,6 +11,7 @@ public struct DAFB: Equatable, Sendable {
     public static let registerBase: UInt32 = 0xF980_0000
     public static let monitorSense: UInt8 = 6
     public enum Monitor: Sendable {
+        /// 1024x768 uses the Quadra700 in-memory ROM extension, not a stock monitor ID.
         case hiRes640x480, rgb1024x768
     }
     public var monitor: Monitor = .hiRes640x480
@@ -60,12 +61,14 @@ public struct DAFB: Equatable, Sendable {
     /// beyond MAME's clock divider rule).
     public var width: Int {
         let active = Int(horizontal[8]) - Int(horizontal[7])
+        if monitor == .rgb1024x768, active > 0 { return 1024 }
         let divider = 1 << Int((pixelControl & 0x60) >> 5)
         if config & 8 != 0 { return max(0, active / divider - 23) }
         return max(0, active * divider)
     }
     public var height: Int {
         let lines = (Int(vertical[5]) >> 1) - (Int(vertical[4]) >> 1)
+        if monitor == .rgb1024x768, lines > 0 { return 768 }
         return max(0, config & 4 != 0 ? lines << 1 : lines)
     }
     public var rowBytes: Int { config & 8 != 0 ? 1024 : Int(stride) }
@@ -148,16 +151,10 @@ public struct DAFB: Equatable, Sendable {
         }
     }
 
-    /// Extended 19-inch RGB ID: BC=3, AC=2, AB=2 (MAME dafb.cpp monitor_config_noconv).
-    /// Return inverted sense lines, including the line driven by the guest.
+    /// The experimental mode reuses the 1152x870 color two-page timings and stride;
+    /// its ROM PixMap bounds and visible raster are reduced to 1024x768.
     private func monitorSenseLines() -> UInt8 {
-        guard monitor == .rgb1024x768 else { return Self.monitorSense ^ 7 }
-        switch monitorID {
-        case 4: return 7 ^ 7 // BC=3
-        case 2: return 6 ^ 7 // AC=2
-        case 1: return 5 ^ 7 // AB=2
-        default: return 0 // All three lines high; probe the extended ID.
-        }
+        monitor == .rgb1024x768 ? 7 : Self.monitorSense ^ 7
     }
 
     private mutating func swatchRead(_ register: Int) -> UInt32 {
