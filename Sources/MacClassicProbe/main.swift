@@ -88,8 +88,8 @@ guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit >
 
 if machineName == "quadra700" {
     // Reject unsupported features before opening either the ROM or a disk image.
-    guard !display, !resolutionSpecified else {
-        print("Quadra 700 live display is not implemented; use --snapshot path.png for a DAFB frame.")
+    guard !resolutionSpecified else {
+        print("--resolution applies to the Classic only; the Quadra's DAFB mode is set by the ROM.")
         exit(2)
     }
     do {
@@ -104,6 +104,10 @@ if machineName == "quadra700" {
         }
         print("Experimental Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes. Not bootable yet.")
         print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
+        if display {
+            MainActor.assumeIsolated { QuadraDisplay(machine: machine, limit: limit, snapshot: snapshot).run() }
+            exit(0)
+        }
         var recentPCs: [UInt32] = []
         do {
             for _ in 0..<limit {
