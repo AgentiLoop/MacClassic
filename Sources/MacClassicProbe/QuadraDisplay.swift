@@ -129,7 +129,12 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let limit: UInt64?
     private let snapshot: String?
     private var timer: Timer?
-    private let audio = ClassicAudio(sampleRate: Double(EASC.sampleRate), channels: 2)
+    /// EASC audio follows emulated time (Quadra700.instructionsPerFrame per 60 Hz frame).
+    /// The host usually runs the CPU slower than that, which left gaps between buffers, so
+    /// playback is time-stretched to the measured emulation speed instead.
+    private let audio = ClassicAudio(sampleRate: Double(EASC.sampleRate), channels: 2, timeStretch: true)
+    private var speedSample = (time: ProcessInfo.processInfo.systemUptime, instructions: UInt64(0))
+    private var speed: Float = 0.25
     private let imageView = PixelView()
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -168,6 +173,8 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeFirstResponder(imageView)
         app.activate(ignoringOtherApps: true)
         do { try audio.start() } catch { print("Quadra audio unavailable: \(error)") }
+        speedSample = (ProcessInfo.processInfo.systemUptime, machine.executedInstructions)
+        audio.setRate(speed)
         timer = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         RunLoop.main.add(timer!, forMode: .common)
         app.run()
@@ -183,15 +190,31 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     if recent.count > 24 { recent.removeFirst() }
                     try machine.step()
                     if machine.executedInstructions % Quadra700.instructionsPerFrame == 0 {
-                        audio.enqueue(machine.bus.easc.drainAudio())
+                        audio.enqueue(machine.bus.easc.drainSpeakerAudio())
                     }
                 }
             }
+            updateAudioRate()
             refresh()
             window.title = "Quadra 700 — \(machine.executedInstructions / 1_000_000)M instructions\(limit == nil ? " (unlimited)" : ""), PC $\(hex(machine.cpu.programCounter))"
         } catch {
             finish("halted: \(error)")
         }
+    }
+
+    /// Emulated seconds per real second, smoothed, with source lookahead for time stretching.
+    private func updateAudioRate() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let elapsed = now - speedSample.time
+        if elapsed >= 0.25 {
+            let emulated = Double(machine.executedInstructions - speedSample.instructions)
+                / (Double(Quadra700.instructionsPerFrame) * 60)
+            speed = 0.7 * speed + 0.3 * Float(emulated / elapsed)
+            speedSample = (now, machine.executedInstructions)
+        }
+        let queued = audio.queuedBuffers
+        let correction: Float = queued > 12 ? 1.1 : queued < 6 ? 0.9 : 1
+        audio.setRate(min(2, max(1.0 / 32, speed * correction)))
     }
 
     private func refresh() {
@@ -220,7 +243,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         imageView.releaseInput()
         timer?.invalidate()
         timer = nil
-        audio.enqueue(machine.bus.easc.drainAudio())
+        audio.enqueue(machine.bus.easc.drainSpeakerAudio())
         audio.finish()
         refresh()
         window.title = "Quadra 700 — \(reason) at PC $\(hex(machine.cpu.programCounter)) after \(machine.executedInstructions) instructions"
