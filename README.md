@@ -1,13 +1,15 @@
 # MacClassic
 
-A Macintosh Classic emulator in Swift using the sibling `../M68K` package for
-processor code. Macintosh-specific memory and devices stay in this repository.
+A Macintosh Classic emulator in Swift, with an experimental Quadra 700 mode.
+The 68000 and 68040 CPU cores come from the
+[M68K](https://github.com/AgentiLoop/M68K) package (1.1.0 or later), fetched by
+Swift Package Manager. Macintosh-specific memory and devices stay in this repository.
 The emulator remains incomplete; passing tests or exhausting an instruction
 budget does not establish full hardware or application compatibility.
 
 ## Build and run
 
-Run from this directory with the M68K checkout alongside it:
+Swift Package Manager downloads [M68K](https://github.com/AgentiLoop/M68K) automatically:
 
 ```sh
 swift build -c release
@@ -24,20 +26,15 @@ Supply your own ROM and disk image. The command assumes those local paths exist.
 The large positive instruction limit is a practical long-running budget, not an
 unlimited mode. The default limit is 100,000 (`Sources/Classic/main.swift`).
 
-Options (`Sources/Classic/main.swift`):
+**Command-line options, Macintosh Classic mode and Quadra 700 mode are documented
+in [COMMAND_LINE.md](COMMAND_LINE.md).** In short:
 
-- `--disk path`: attach an image read-only as SCSI ID 0 (unchanged default).
-- `--writable-disk path`: attach an existing working copy read/write as SCSI ID 0.
-  Mutually exclusive with `--disk`; the specified file is modified in place.
-  Copy your original first. The emulator does not make a backup automatically.
-- `--display`: open the AppKit frontend.
-- `--resolution 512x342|800x600|1024x768`: default 512×342, or an experimental
-  larger monochrome desktop. Experimental modes require the exact A49F9914 ROM
-  hash and patch an in-memory copy only (`Sources/MacClassicCore/ClassicVideoMode.swift:43–89`).
-- `--snapshot path.png`: save a PNG on an execution diagnostic, terminal STOP or
-  instruction-limit completion. Headless snapshots work too. Closing the display
-  window alone does not save a snapshot (`Sources/Classic/main.swift`;
-  `Sources/Classic/ClassicDisplay.swift:240–277`).
+- `--machine classic|quadra700`: Macintosh Classic (default) or experimental Quadra 700.
+- `--display`: open a window; otherwise run headless.
+- `--disk path` / `--writable-disk path`: attach a read-only or read/write SCSI disk.
+- `--resolution`: Classic `512x342|800x600|1024x768`, Quadra `640x480|1024x768`.
+- `--thousands` / `--millions`: Quadra 1024×768 deepest colour mode.
+- `--snapshot path.png`: save the screen when the run ends.
 
 Click the display to capture input; that first click is not sent to the guest.
 Escape releases input, and losing focus releases it too. Command-Q remains a host
