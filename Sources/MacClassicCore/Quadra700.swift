@@ -76,7 +76,7 @@ public struct Quadra700Bus: M68KBus {
     public var easc = EASC()
     public var mcu = MemoryControlUnit()
     /// Z85C30 at $5000C000: A1 selects channel (0 = B), A2 data (MAME dc_ab_r/w on D8–D15).
-    public var scc = SCC8530()
+    public var scc = SCC8530(permissive: true)
     private var rtc = RTCParameterRAM()
 
     public init(rom: [UInt8]) throws {

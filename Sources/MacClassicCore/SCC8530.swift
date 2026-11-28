@@ -17,8 +17,16 @@ public struct SCC8530: Equatable, Sendable {
     public private(set) var selectedRegister: UInt8 = 0
     public private(set) var vector: UInt8 = 0
     public private(set) var masterControl: UInt8 = 0xC0
+    /// Quadra bring-up mode: operations the Classic path rejects are accepted. Transmit
+    /// completes instantly; with local loopback (WR14 bit 4) the byte is received on the
+    /// same channel. No line I/O, timing or serial interrupts are modelled.
+    public var permissive = false
+    private var received: [[UInt8]] = [[], []]
 
-    public init() { reset() }
+    public init(permissive: Bool = false) {
+        self.permissive = permissive
+        reset()
+    }
 
     public func configuration(_ register: UInt8, channel: Channel) -> UInt8 {
         switch register & 15 {
@@ -42,6 +50,7 @@ public struct SCC8530: Equatable, Sendable {
 
     private mutating func resetChannel(_ channel: Channel) {
         let index = channel.rawValue
+        received[index] = []
         transmitClocks[index] = 0
         transmitBuffered[index] = false
         transmitUnderrun[index] = true
@@ -67,6 +76,7 @@ public struct SCC8530: Equatable, Sendable {
             let synchronous = registers[channel.rawValue][4] & 0x0C == 0
             let index = channel.rawValue
             let empty: UInt8 = !transmitBuffered[index] && crcClocks[index] == 0 ? 4 : 0
+            if permissive { return 4 | 0x40 | (received[index].isEmpty ? 0 : 1) }
             return empty | (transmitUnderrun[index] ? 0x40 : 0) | (synchronous ? 0x10 : 0)
         case 1, 5: return 7 // all sent, reset residue code, no receive errors
         case 2, 6:
@@ -82,9 +92,9 @@ public struct SCC8530: Equatable, Sendable {
         }
     }
 
-    public func readData(channel: Channel) -> UInt8 {
-        // Empty FIFO reads return zero; RR0 never advertises received data.
-        0
+    public mutating func readData(channel: Channel) -> UInt8 {
+        // Empty FIFO reads return zero; outside loopback RR0 never advertises received data.
+        received[channel.rawValue].isEmpty ? 0 : received[channel.rawValue].removeFirst()
     }
 
     /// Advances disconnected, BRG-clocked SDLC transmission in CPU clocks.
@@ -126,6 +136,10 @@ public struct SCC8530: Equatable, Sendable {
 
     public mutating func writeData(_ value: UInt8, channel: Channel) throws {
         let index = channel.rawValue
+        if permissive {
+            if registers[index][14] & 0x10 != 0 && received[index].count < 3 { received[index].append(value) }
+            return
+        }
         // Only the disconnected 8-bit SDLC/BRG path is implemented so far.
         guard registers[index][4] == 0x20, registers[index][5] & 0x78 == 0x68,
               registers[index][11] & 0x18 == 0x10, registers[index][14] & 1 != 0,
@@ -140,15 +154,15 @@ public struct SCC8530: Equatable, Sendable {
         // Validate before changing either the pointer or register state.
         switch register {
         case 0:
-            if value & 0x38 == 0x18 { throw UnsupportedOperation.command(value) } // send abort
+            if value & 0x38 == 0x18 && !permissive { throw UnsupportedOperation.command(value) } // send abort
         case 5:
-            if value & 0x10 != 0 { throw UnsupportedOperation.transmit } // send break
+            if value & 0x10 != 0 && !permissive { throw UnsupportedOperation.transmit } // send break
         case 8:
             try writeData(value, channel: channel)
             selectedRegister = 0
             return
         case 14:
-            if value & 0x18 != 0 { throw UnsupportedOperation.loopback }
+            if value & 0x18 != 0 && !permissive { throw UnsupportedOperation.loopback }
             // DPLL search receives no edges on disconnected lines.
             // BRG zero-count interrupts are not modelled.
         default: break
