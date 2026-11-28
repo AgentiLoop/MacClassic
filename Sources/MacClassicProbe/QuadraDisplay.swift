@@ -1,6 +1,23 @@
 import AppKit
 import MacClassicCore
 
+/// Scales the guest frame with nearest-neighbour sampling so 1-bit pixels stay sharp.
+@MainActor
+private final class PixelView: NSView {
+    var image: CGImage? { didSet { needsDisplay = true } }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.setFill()
+        bounds.fill()
+        guard let image, let context = NSGraphicsContext.current?.cgContext else { return }
+        context.interpolationQuality = .none
+        context.setShouldAntialias(false)
+        let scale = min(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
+        let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+        context.draw(image, in: CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
+                                       width: size.width, height: size.height))
+    }
+}
+
 /// Live Quadra 700 window: runs the emulator in ~16 ms host slices and shows the DAFB frame.
 /// When execution stops (halt or limit) the last frame stays visible and the title shows why.
 @MainActor
@@ -9,7 +26,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let limit: UInt64
     private let snapshot: String?
     private var timer: Timer?
-    private let imageView = NSImageView()
+    private let imageView = PixelView()
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
@@ -31,7 +48,6 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.submenu = appMenu
         menu.addItem(item)
         app.mainMenu = menu
-        imageView.imageScaling = .scaleProportionallyUpOrDown
         window.contentView = imageView
         window.delegate = self
         window.isReleasedWhenClosed = false
@@ -81,7 +97,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.contentAspectRatio = size
             window.setContentSize(size)
         }
-        imageView.image = NSImage(cgImage: image, size: size)
+        imageView.image = image
     }
 
     private func finish(_ reason: String) {

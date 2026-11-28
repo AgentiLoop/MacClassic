@@ -29,6 +29,8 @@ public struct NCR53C96: Equatable, Sendable {
     private var dataOut: [UInt8] = []
     private var targetStatus: UInt8 = 0
     private var pendingSelection: (atn: Bool, stop: Bool)?
+    /// Message/command bytes already sent to the target during the current selection.
+    private var selectionBytes: [UInt8] = []
 
     /// Set MACCLASSIC_SCSI_TRACE=1 to log register traffic for bring-up.
     public var trace = ProcessInfo.processInfo.environment["MACCLASSIC_SCSI_TRACE"] != nil
@@ -155,6 +157,7 @@ public struct NCR53C96: Equatable, Sendable {
         case 0x41, 0x42, 0x43, 0x46:
             sequenceStep = 0
             pendingSelection = (atn: code != 0x41, stop: code == 0x43)
+            selectionBytes = []
             try continuePendingSelection()
         case 0x44: break
         case 0x45: interruptStatus |= 0x08
@@ -203,17 +206,19 @@ public struct NCR53C96: Equatable, Sendable {
             interruptStatus |= 0x18
             return
         }
-        // While waiting for (DMA-supplied) bytes, the sequence step reads 1 (MAME
-        // DISC_SEL_ARBITRATION with an empty FIFO).
-        // The selected target requests the identify message or the CDB.
+        // The chip sends identify/CDB bytes to the target as soon as they reach the FIFO
+        // (MAME DISC_SEL_WAIT_REQ/SEND_BYTE), so the FIFO drains while the driver feeds it
+        // byte by byte; the last byte may arrive through the DMA port.
         sequenceStep = 1
-        phase = selection.atn && fifo.isEmpty ? .messageOut : .command
-        guard fifo.count > messageBytes else { return }
-        let length = SCSIDisk.commandLength(fifo[messageBytes])
-        guard fifo.count >= messageBytes + length else { return }
-        fifo.removeFirst(messageBytes)
-        let cdb = Array(fifo.prefix(length))
-        fifo.removeFirst(length)
+        selectionBytes += fifo
+        fifo = []
+        phase = selection.atn && selectionBytes.isEmpty ? .messageOut : .command
+        guard selectionBytes.count > messageBytes else { return }
+        let length = SCSIDisk.commandLength(selectionBytes[messageBytes])
+        guard selectionBytes.count >= messageBytes + length else { return }
+        let cdb = Array(selectionBytes[messageBytes..<(messageBytes + length)])
+        fifo = Array(selectionBytes.dropFirst(messageBytes + length))
+        selectionBytes = []
         pendingSelection = nil
         connected = busID
         if dmaCommand { statusBits |= 0x10 }
