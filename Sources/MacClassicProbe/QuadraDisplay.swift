@@ -129,6 +129,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let limit: UInt64?
     private let snapshot: String?
     private var timer: Timer?
+    private let audio = ClassicAudio(sampleRate: Double(EASC.sampleRate), channels: 2)
     private let imageView = PixelView()
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -166,6 +167,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(imageView)
         app.activate(ignoringOtherApps: true)
+        do { try audio.start() } catch { print("Quadra audio unavailable: \(error)") }
         timer = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         RunLoop.main.add(timer!, forMode: .common)
         app.run()
@@ -180,6 +182,9 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     recent.append(machine.cpu.programCounter)
                     if recent.count > 24 { recent.removeFirst() }
                     try machine.step()
+                    if machine.executedInstructions % Quadra700.instructionsPerFrame == 0 {
+                        audio.enqueue(machine.bus.easc.drainAudio())
+                    }
                 }
             }
             refresh()
@@ -215,6 +220,8 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         imageView.releaseInput()
         timer?.invalidate()
         timer = nil
+        audio.enqueue(machine.bus.easc.drainAudio())
+        audio.finish()
         refresh()
         window.title = "Quadra 700 — \(reason) at PC $\(hex(machine.cpu.programCounter)) after \(machine.executedInstructions) instructions"
         print("Quadra 700 \(reason)")
@@ -229,6 +236,9 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) { imageView.releaseInput() }
     func windowWillClose(_ notification: Notification) { imageView.releaseInput() }
     func applicationWillResignActive(_ notification: Notification) { imageView.releaseInput() }
-    func applicationWillTerminate(_ notification: Notification) { imageView.releaseInput() }
+    func applicationWillTerminate(_ notification: Notification) {
+        imageView.releaseInput()
+        audio.stop()
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
