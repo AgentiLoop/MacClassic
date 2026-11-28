@@ -109,8 +109,24 @@ if machineName == "quadra700" {
             exit(0)
         }
         var recentPCs: [UInt32] = []
+        // Bring-up aids: MACCLASSIC_RAM_DUMP=path writes RAM at exit; MACCLASSIC_WATCH=lo-hi
+        // (hex) prints the first few instructions executed in that range and the count.
+        let environment = ProcessInfo.processInfo.environment
+        let watch = environment["MACCLASSIC_WATCH"].flatMap { text -> ClosedRange<UInt32>? in
+            let parts = text.split(separator: "-").compactMap { UInt32($0, radix: 16) }
+            return parts.count == 2 ? parts[0]...parts[1] : nil
+        }
+        var watchHits = 0
+        func finishDiagnostics() {
+            if let path = environment["MACCLASSIC_RAM_DUMP"] { try? Data(machine.bus.ram).write(to: URL(fileURLWithPath: path)) }
+            if watch != nil { print("Watch hits: \(watchHits)") }
+        }
         do {
             for _ in 0..<limit {
+                if let watch, watch.contains(machine.cpu.programCounter) {
+                    watchHits += 1
+                    if watchHits <= 40 { print("WATCH PC=\(hex(machine.cpu.programCounter)) D0=\(hex(machine.cpu[data: 0])) A0=\(hex(machine.cpu[address: 0])) at \(machine.executedInstructions)") }
+                }
                 recentPCs.append(machine.cpu.programCounter)
                 if recentPCs.count > 24 { recentPCs.removeFirst() }
                 try machine.step()
@@ -122,6 +138,7 @@ if machineName == "quadra700" {
             print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
             print("VBR=\(hex(machine.cpu.vectorBaseRegister)) Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
             if let snapshot { try? saveQuadraScreen(machine.bus.video, to: snapshot) }
+            finishDiagnostics()
             exit(1)
         }
         print("Instruction limit reached; boot success is not implied.")
@@ -132,6 +149,7 @@ if machineName == "quadra700" {
         print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
         print("Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
         if let snapshot { try saveQuadraScreen(machine.bus.video, to: snapshot) }
+        finishDiagnostics()
         exit(0)
     } catch {
         print("Unable to load Quadra 700: \(error). A 1 MiB Quadra 700 ROM is required; the Classic ROM is not compatible.")

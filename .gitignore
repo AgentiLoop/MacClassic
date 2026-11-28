@@ -5,3 +5,4 @@
 ROM/
 ROMs/
 /IMG/
+__pycache__/

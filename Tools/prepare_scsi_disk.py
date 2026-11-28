@@ -12,6 +12,19 @@ import shutil
 import struct
 
 
+def driver_checksum(code):
+    """Apple partition-map driver checksum: add each byte, rotate the 16-bit sum left 1.
+
+    The Quadra ROM verifies pmBootCksum and pmProcessor ("68000") before running the
+    driver; the Classic ROM does not, so an older simple word sum went unnoticed there.
+    """
+    total = 0
+    for byte in code:
+        total = (total + byte) & 0xFFFF
+        total = ((total << 1) | (total >> 15)) & 0xFFFF
+    return total or 0xFFFF
+
+
 def prepare(volume, driver, output):
     size = volume.stat().st_size
     if not size or size % 512 or size // 512 > 0xFFFFFFFF - 128:
@@ -37,11 +50,9 @@ def prepare(volume, driver, output):
         prefix[offset + 48:offset + 48 + len(kind)] = kind.encode("ascii")
         struct.pack_into(">III", prefix, offset + 80, 0, length, status)
         if index == 2:
-            padded = code + bytes(len(code) % 2)
-            checksum = sum(struct.unpack(">" + "H" * (len(padded) // 2), padded)) & 0xFFFF
             struct.pack_into(">I", prefix, offset + 96, len(code))
-            struct.pack_into(">I", prefix, offset + 116, checksum)
-            prefix[offset + 120:offset + 123] = b"680"
+            struct.pack_into(">I", prefix, offset + 116, driver_checksum(code))
+            prefix[offset + 120:offset + 125] = b"68000"
     prefix[64 * 512:64 * 512 + len(code)] = code
     with output.open("xb") as dest, volume.open("rb") as source:
         dest.write(prefix)

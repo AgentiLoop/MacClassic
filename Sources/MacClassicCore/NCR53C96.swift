@@ -1,3 +1,4 @@
+import Foundation
 /// NCR 53C96 SCSI controller with an instant, transaction-level SCSI bus.
 /// Register map, command set, interrupt/sequence semantics and FIFO/DMA behaviour follow
 /// MAME src/devices/machine/ncr53c90.cpp (ncr53c94_device), retrieved November 28, 2026;
@@ -28,6 +29,9 @@ public struct NCR53C96: Equatable, Sendable {
     private var dataOut: [UInt8] = []
     private var targetStatus: UInt8 = 0
     private var pendingSelection: (atn: Bool, stop: Bool)?
+
+    /// Set MACCLASSIC_SCSI_TRACE=1 to log register traffic for bring-up.
+    public var trace = ProcessInfo.processInfo.environment["MACCLASSIC_SCSI_TRACE"] != nil
 
     public init() {}
 
@@ -76,6 +80,12 @@ public struct NCR53C96: Equatable, Sendable {
     }
 
     public mutating func read(_ register: Int) -> UInt8 {
+        let value = readRegister(register)
+        if trace && register & 15 != 2 { print(String(format: "SCSI R%X -> %02X phase=%@ fifo=%d tc=%d", register & 15, value, String(describing: phase), fifo.count, transferCounter)) }
+        return value
+    }
+
+    private mutating func readRegister(_ register: Int) -> UInt8 {
         switch register & 15 {
         case 0: return UInt8(truncatingIfNeeded: transferCounter)
         case 1: return UInt8(truncatingIfNeeded: transferCounter >> 8)
@@ -100,6 +110,7 @@ public struct NCR53C96: Equatable, Sendable {
     }
 
     public mutating func write(_ value: UInt8, to register: Int) throws {
+        if trace { print(String(format: "SCSI W%X <- %02X phase=%@ fifo=%d", register & 15, value, String(describing: phase), fifo.count)) }
         switch register & 15 {
         case 0: transferCount = (transferCount & 0xFF00) | UInt32(value)
         case 1: transferCount = (transferCount & 0x00FF) | UInt32(value) << 8
@@ -214,6 +225,7 @@ public struct NCR53C96: Equatable, Sendable {
     private mutating func execute(_ cdb: [UInt8]) throws {
         guard let id = connected, var disk = targets[id] else { return }
         let response = disk.execute(cdb)
+        if trace { print("SCSI CDB id=\(id) \(cdb.map { String(format: "%02X", $0) }.joined(separator: " ")) -> status \(response.status) in \(response.data.count) out \(response.dataOutCount)") }
         targets[id] = disk
         targetStatus = response.status
         dataIn = response.data[...]
