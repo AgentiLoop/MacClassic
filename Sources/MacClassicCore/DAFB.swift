@@ -4,12 +4,16 @@
 /// November 28, 2026; not hardware-verified. Registers are 32-bit with 12 valid bits; byte
 /// accesses are assembled into longs and a write takes effect on its lowest byte (offset 3).
 /// 2 MB VRAM is what 24-bit "millions of colors" needs at 640×480 (1,228,800 bytes at 4 bytes
-/// per pixel exceeds 1 MB). The monitor is fixed to MAME's default Hi-Res 640×480 (sense 6).
+/// per pixel exceeds 1 MB). The default monitor is Hi-Res 640×480 (sense 6).
 public struct DAFB: Equatable, Sendable {
     public static let vramBase: UInt32 = 0xF900_0000
     public static let vramSize = 2 * 1024 * 1024
     public static let registerBase: UInt32 = 0xF980_0000
     public static let monitorSense: UInt8 = 6
+    public enum Monitor: Sendable {
+        case hiRes640x480, rgb1024x768
+    }
+    public var monitor: Monitor = .hiRes640x480
 
     public private(set) var vram = [UInt8](repeating: 0, count: vramSize)
     public private(set) var base: UInt32 = 0
@@ -144,10 +148,16 @@ public struct DAFB: Equatable, Sendable {
         }
     }
 
-    /// Value read is the inverse of the sense lines; a standard (non-extended) monitor
-    /// code ignores which line the host drives.
+    /// Extended 19-inch RGB ID: BC=3, AC=2, AB=2 (MAME dafb.cpp monitor_config_noconv).
+    /// Return inverted sense lines, including the line driven by the guest.
     private func monitorSenseLines() -> UInt8 {
-        Self.monitorSense ^ 7
+        guard monitor == .rgb1024x768 else { return Self.monitorSense ^ 7 }
+        switch monitorID {
+        case 4: return 7 ^ 7 // BC=3
+        case 2: return 6 ^ 7 // AC=2
+        case 1: return 5 ^ 7 // AB=2
+        default: return 0 // All three lines high; probe the extended ID.
+        }
     }
 
     private mutating func swatchRead(_ register: Int) -> UInt32 {
