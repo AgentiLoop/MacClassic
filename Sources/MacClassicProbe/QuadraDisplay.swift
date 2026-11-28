@@ -129,12 +129,9 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let limit: UInt64?
     private let snapshot: String?
     private var timer: Timer?
-    /// EASC audio follows emulated time (Quadra700.instructionsPerFrame per 60 Hz frame).
-    /// The host usually runs the CPU slower than that, which left gaps between buffers, so
-    /// playback is time-stretched to the measured emulation speed instead.
-    private let audio = ClassicAudio(sampleRate: Double(EASC.sampleRate), channels: 2, timeStretch: true)
-    private var speedSample = (time: ProcessInfo.processInfo.systemUptime, instructions: UInt64(0))
-    private var speed: Float = 0.25
+    private let audio = ClassicAudio(sampleRate: Double(EASC.sampleRate), channels: 2)
+    private var clockOrigin = ProcessInfo.processInfo.systemUptime
+    private var instructionOrigin: UInt64 = 0
     private let imageView = PixelView()
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -180,28 +177,41 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeFirstResponder(imageView)
         app.activate(ignoringOtherApps: true)
         do { try audio.start() } catch { print("Quadra audio unavailable: \(error)") }
-        speedSample = (ProcessInfo.processInfo.systemUptime, machine.executedInstructions)
-        audio.setRate(speed)
-        timer = Timer(timeInterval: 1.0 / 120, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
-        RunLoop.main.add(timer!, forMode: .common)
+        clockOrigin = ProcessInfo.processInfo.systemUptime
+        instructionOrigin = machine.executedInstructions
+        scheduleTick(after: 1.0 / 240)
         app.run()
     }
 
+    private func scheduleTick(after delay: Double) {
+        timer = Timer(timeInterval: delay, target: self, selector: #selector(tick), userInfo: nil, repeats: false)
+        RunLoop.main.add(timer!, forMode: .common)
+    }
+
     @objc private func tick() {
-        let deadline = ProcessInfo.processInfo.systemUptime + 0.006
+        let now = ProcessInfo.processInfo.systemUptime
+        let rate = Double(Quadra700.instructionsPerFrame) * 60
+        var target = instructionOrigin + UInt64(max(0, now - clockOrigin) * rate)
+        // Do not accumulate unbounded catch-up work after a host pause or debugger stop.
+        if target > machine.executedInstructions + 600_000 {
+            target = machine.executedInstructions + 600_000
+            instructionOrigin = target
+            clockOrigin = now
+        }
+        let deadline = now + 0.006
         do {
-            while ProcessInfo.processInfo.systemUptime < deadline {
+            while machine.executedInstructions < target && ProcessInfo.processInfo.systemUptime < deadline {
                 recent.append(machine.cpu.programCounter)
                 if recent.count > 24 { recent.removeFirst() }
-                for _ in 0..<2_000 {
-                    if let limit, machine.executedInstructions >= limit { return finish("instruction limit reached") }
-                    try machine.step()
-                    if machine.executedInstructions % Quadra700.instructionsPerFrame == 0 {
-                        audio.enqueue(machine.bus.easc.drainSpeakerAudio())
-                    }
+                if let limit, machine.executedInstructions >= limit { return finish("instruction limit reached") }
+                let untilAudio = Quadra700.instructionsPerFrame - machine.executedInstructions % Quadra700.instructionsPerFrame
+                let count = min(2_000, target - machine.executedInstructions, untilAudio,
+                                (limit ?? UInt64.max) - machine.executedInstructions)
+                try machine.run(instructions: Int(count))
+                if machine.executedInstructions % Quadra700.instructionsPerFrame == 0 {
+                    audio.enqueue(machine.bus.easc.drainSpeakerAudio())
                 }
             }
-            updateAudioRate()
             let now = ProcessInfo.processInfo.systemUptime
             if now >= nextRefresh {
                 nextRefresh = now + 1.0 / 30
@@ -211,24 +221,12 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 nextTitle = now + 1
                 window.title = "Quadra 700 — \(machine.executedInstructions / 1_000_000)M instructions\(limit == nil ? " (unlimited)" : ""), PC $\(hex(machine.cpu.programCounter))"
             }
+            let elapsed = ProcessInfo.processInfo.systemUptime - clockOrigin
+            let emulated = (Double(machine.executedInstructions) - Double(instructionOrigin)) / rate
+            scheduleTick(after: emulated < elapsed ? 0.0001 : 1.0 / 240)
         } catch {
             finish("halted: \(error)")
         }
-    }
-
-    /// Emulated seconds per real second, smoothed, with source lookahead for time stretching.
-    private func updateAudioRate() {
-        let now = ProcessInfo.processInfo.systemUptime
-        let elapsed = now - speedSample.time
-        if elapsed >= 0.25 {
-            let emulated = Double(machine.executedInstructions - speedSample.instructions)
-                / (Double(Quadra700.instructionsPerFrame) * 60)
-            speed = 0.7 * speed + 0.3 * Float(emulated / elapsed)
-            speedSample = (now, machine.executedInstructions)
-        }
-        let queued = audio.queuedBuffers
-        let correction: Float = queued > 12 ? 1.1 : queued < 6 ? 0.9 : 1
-        audio.setRate(min(2, max(1.0 / 32, speed * correction)))
     }
 
     private func refresh() {
