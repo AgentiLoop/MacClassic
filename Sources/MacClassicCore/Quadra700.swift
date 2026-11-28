@@ -37,10 +37,21 @@ public struct Quadra700 {
             patched[offset + 6] = 4
             patched[offset + 7] = 0
         }
-        // The five bounds changes subtract 1150 from the ROM's additive word checksum.
-        // Compensate in verified zero padding, retaining the original checksum/ROM ID.
-        patched[0xFFFC0] = 0x04
-        patched[0xFFFC1] = 0x7E
+        // Recalculate the declaration ROM's rotate-and-add CRC (CRC bytes are skipped).
+        var crc: UInt32 = 0
+        for offset in 0xF58F0..<patched.count {
+            crc = (crc << 1) | (crc >> 31)
+            if !(0xFFFF4..<0xFFFF8).contains(offset) { crc &+= UInt32(patched[offset]) }
+        }
+        for byte in 0..<4 { patched[0xFFFF4 + byte] = UInt8(truncatingIfNeeded: crc >> (24 - byte * 8)) }
+        // Preserve the whole-ROM additive checksum/ID using verified zero padding
+        // outside the declaration ROM, so the two checksums do not interfere.
+        let sum = stride(from: 4, to: patched.count, by: 2).reduce(UInt32(0)) {
+            $0 &+ (UInt32(patched[$1]) << 8 | UInt32(patched[$1 + 1]))
+        }
+        let correction = UInt16(0x420DBFF3 &- sum)
+        patched[0x98920] = UInt8(correction >> 8)
+        patched[0x98921] = UInt8(truncatingIfNeeded: correction)
         return patched
     }
 
