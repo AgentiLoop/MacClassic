@@ -190,6 +190,11 @@ public struct NCR53C96: Equatable, Sendable {
             interruptStatus |= 0x18
             return
         }
+        // While waiting for (DMA-supplied) bytes, the sequence step reads 1 (MAME
+        // DISC_SEL_ARBITRATION with an empty FIFO).
+        // The selected target requests the identify message or the CDB.
+        sequenceStep = 1
+        phase = selection.atn && fifo.isEmpty ? .messageOut : .command
         guard fifo.count > messageBytes else { return }
         let length = SCSIDisk.commandLength(fifo[messageBytes])
         guard fifo.count >= messageBytes + length else { return }
