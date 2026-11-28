@@ -17,9 +17,28 @@ public struct EASC: Equatable, Sendable {
     private var channels = [Channel(), Channel()]
     private var clock = 0
     private var samples: [Float] = []
+    private var speakerInput = [Float](repeating: 0, count: 2)
+    private var speakerOutput = [Float](repeating: 0, count: 2)
 
     public init() {}
     public mutating func reset() { self = EASC() }
+
+    /// AC-coupled host output. The digital DAC can hold a nonzero value indefinitely
+    /// (including while disabled); sending that DC through host underruns makes clicks.
+    /// Keep the digital samples and guest-visible FIFO/IRQ behavior unchanged.
+    public mutating func drainSpeakerAudio() -> [Float] {
+        var audio = drainAudio()
+        for index in audio.indices {
+            let ch = index & 1
+            let input = audio[index]
+            // One-pole DC blocker, approximately 35 Hz at 44.1 kHz.
+            let output = input - speakerInput[ch] + 0.995 * speakerOutput[ch]
+            speakerInput[ch] = input
+            speakerOutput[ch] = abs(output) < 1e-8 ? 0 : output
+            audio[index] = speakerOutput[ch]
+        }
+        return audio
+    }
 
     /// Interleaved stereo, bounded to avoid unbounded growth in headless runs.
     public mutating func drainAudio() -> [Float] {
