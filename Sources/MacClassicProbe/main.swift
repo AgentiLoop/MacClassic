@@ -28,8 +28,7 @@ var snapshot: String?
 var diskPath: String?
 var writableDisk = false
 var machineName = "classic"
-var videoMode = ClassicVideoMode.classic
-var resolutionSpecified = false
+var resolution: String?
 var index = 0
 while index < arguments.count {
     switch arguments[index] {
@@ -43,12 +42,11 @@ while index < arguments.count {
     case "--display": display = true
     case "--resolution":
         index += 1
-        guard index < arguments.count, let mode = ClassicVideoMode(rawValue: arguments[index]) else {
-            print("--resolution requires 512x342, 800x600 or 1024x768 (experimental monochrome).")
+        guard index < arguments.count, ["512x342", "640x480", "800x600", "1024x768"].contains(arguments[index]) else {
+            print("--resolution requires 512x342, 640x480, 800x600 or 1024x768 (availability depends on machine).")
             exit(2)
         }
-        videoMode = mode
-        resolutionSpecified = true
+        resolution = arguments[index]
     case "--disk", "--writable-disk":
         guard diskPath == nil else {
             print("Choose exactly one --disk or --writable-disk image.")
@@ -78,7 +76,7 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|800x600|1024x768] [--snapshot path.png]")
+    print("Usage: MacClassicProbe <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--snapshot path.png]")
     exit(2)
 }
 let defaultLimit = machineName == "quadra700" && display ? "0" : "100000"
@@ -90,13 +88,14 @@ guard let limit = Int(positional.count == 2 ? positional[1] : defaultLimit),
 
 if machineName == "quadra700" {
     // Reject unsupported features before opening either the ROM or a disk image.
-    guard !resolutionSpecified else {
-        print("--resolution applies to the Classic only; the Quadra's DAFB mode is set by the ROM.")
+    guard resolution == nil || resolution == "640x480" || resolution == "1024x768" else {
+        print("Quadra --resolution requires 640x480 (default) or 1024x768; the ROM programs DAFB for the selected monitor.")
         exit(2)
     }
     do {
         let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
         var machine = try Quadra700(rom: rom)
+        if resolution == "1024x768" { machine.bus.video.monitor = .rgb1024x768 }
         if let diskPath {
             let url = URL(fileURLWithPath: diskPath)
             let disk = writableDisk ? try SCSIDisk(writableImageAt: url)
@@ -165,6 +164,10 @@ if machineName == "quadra700" {
     }
 }
 
+guard let videoMode = ClassicVideoMode(rawValue: resolution ?? "512x342") else {
+    print("Classic --resolution requires 512x342 (default), 800x600 or 1024x768 (experimental monochrome).")
+    exit(2)
+}
 do {
     let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
     var machine = try MacintoshClassic(rom: rom, videoMode: videoMode)
