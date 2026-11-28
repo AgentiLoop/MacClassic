@@ -3,6 +3,41 @@ import Foundation
 @testable import MacClassicCore
 @testable import M68K
 
+@Test func quadra700WideAccessMatchesByteDecodeAtBoundaries() throws {
+    let rom = (0..<Quadra700Bus.romSize).map { UInt8(truncatingIfNeeded: $0) }
+    for contiguous in [false, true] {
+        for overlay in [false, true] {
+            var bus = try Quadra700Bus(rom: rom)
+            if contiguous { try bus.writeLong(1, at: 0x5000_E000) }
+            if !overlay { _ = try bus.readByte(at: 0x4000_0000) }
+            let addresses: [UInt32] = [0, 1, 0xFFFFD, 0xFFFFE, 0xFFFFF, 0x100000,
+                0x3FFFFD, 0x3FFFFF, 0x400000, 0x23FFFFC, 0x23FFFFE, 0x23FFFFF,
+                0x4000000, 0x7FFFFFE, 0x40000000, 0x400FFFFC, 0x400FFFFE, 0x400FFFFF,
+                0x4FFFFFFC, 0xF9000000, 0xF91FFFFC]
+            for address in addresses {
+                for size in [2, 4] {
+                    var wide = bus, bytes = bus
+                    let value: UInt32 = size == 2 ? 0xABCD : 0x1234ABCD
+                    if size == 2 { try wide.writeWord(UInt16(value), at: address) }
+                    else { try wide.writeLong(value, at: address) }
+                    for index in 0..<size {
+                        try bytes.writeByte(UInt8(truncatingIfNeeded: value >> (8 * (size - 1 - index))),
+                                            at: address + UInt32(index))
+                    }
+                    let actual = size == 2 ? UInt32(try wide.readWord(at: address)) : try wide.readLong(at: address)
+                    var expected: UInt32 = 0
+                    for index in 0..<size { expected = expected << 8 | UInt32(try bytes.readByte(at: address + UInt32(index))) }
+                    #expect(actual == expected)
+                    #expect(wide.overlayEnabled == bytes.overlayEnabled)
+                    for index in 0..<size {
+                        #expect(try wide.readByte(at: address + UInt32(index)) == bytes.readByte(at: address + UInt32(index)))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Test func quadra700ExperimentalMonitorSense() throws {
     var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
     for drive: UInt32 in 0...7 {
