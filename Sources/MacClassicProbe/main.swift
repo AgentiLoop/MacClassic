@@ -101,11 +101,19 @@ if machineName == "quadra700" {
         var machine = try Quadra700(rom: rom)
         print("Experimental Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes. Not bootable yet.")
         print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
+        var recentPCs: [UInt32] = []
         do {
-            for _ in 0..<limit { try machine.step() }
+            for _ in 0..<limit {
+                recentPCs.append(machine.cpu.programCounter)
+                if recentPCs.count > 24 { recentPCs.removeFirst() }
+                try machine.step()
+            }
         } catch {
             print("Execution halted: \(error)")
             print("PC=\(hex(machine.cpu.programCounter)) SR=\(hex(UInt32(machine.cpu.statusRegister))) instructions=\(machine.executedInstructions) overlay=\(machine.bus.overlayEnabled)")
+            print("D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "))
+            print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
+            print("VBR=\(hex(machine.cpu.vectorBaseRegister)) Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
             exit(1)
         }
         print("Instruction limit reached; boot success is not implied.")
