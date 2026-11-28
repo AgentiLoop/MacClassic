@@ -51,7 +51,9 @@ public struct VIA6522: Equatable, Sendable {
     private var timer2Armed = false
     private var timer2Delay = false
 
-    private var lines: [ControlLine: Bool] = [.ca1: true, .ca2: true, .cb1: true, .cb2: true]
+    /// Control line levels (CA1, CA2, CB1, CB2); stored fields, not a dictionary, because
+    /// the Quadra drives CB1 every VIA tick.
+    private var ca1Line = true, ca2Line = true, cb1Line = true, cb2Line = true
 
     public init() {}
 
@@ -180,8 +182,13 @@ public struct VIA6522: Equatable, Sendable {
     /// Drives a control line. An active edge (PCR selects negative or positive) sets
     /// its flag; CA2/CB2 only when PCR configures them as inputs.
     public mutating func setLine(_ line: ControlLine, high: Bool) {
-        let previous = lines[line] ?? true
-        lines[line] = high
+        let previous: Bool
+        switch line {
+        case .ca1: previous = ca1Line; ca1Line = high
+        case .ca2: previous = ca2Line; ca2Line = high
+        case .cb1: previous = cb1Line; cb1Line = high
+        case .cb2: previous = cb2Line; cb2Line = high
+        }
         guard previous != high else { return }
         let pcr = peripheralControl
         let (positiveEdge, isInput, flag): (Bool, Bool, UInt8)
@@ -199,7 +206,7 @@ public struct VIA6522: Equatable, Sendable {
             shiftRegister = (shiftRegister << 1) | (serialOutput ? 1 : 0)
         } else if (mode == 0x0C || mode == 0) && high {
             // Disabled mode still samples CB2, but never raises a shift IRQ.
-            shiftRegister = (shiftRegister << 1) | (lines[.cb2] == true ? 1 : 0)
+            shiftRegister = (shiftRegister << 1) | (cb2Line ? 1 : 0)
         } else {
             return
         }
