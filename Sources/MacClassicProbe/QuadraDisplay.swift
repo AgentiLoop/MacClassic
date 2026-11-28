@@ -121,24 +121,129 @@ private final class PixelView: NSView {
     }
 }
 
-/// Live Quadra 700 window: short CPU slices keep input responsive; presentation runs separately.
-/// When execution stops (halt or limit) the last frame stays visible and the title shows why.
+/// Runs a Quadra 700 on its own thread at the emulated rate, so that drawing, AppKit
+/// events and audio scheduling on the main thread neither slow the CPU nor wait behind it.
+/// The main thread only exchanges input, frames, audio and status through `lock`.
+private final class QuadraEmulator: @unchecked Sendable {
+    enum Input { case key(UInt8, Bool), mouse(Int, Int, Bool), release }
+
+    /// Mutated only by the emulation thread until `finished` is set.
+    private(set) var machine: Quadra700
+    private let limit: UInt64?
+    private let lock = NSLock()
+    private var running = true
+    private var inputs: [Input] = []
+    private var audioChunks: [[Float]] = []
+    private var video: DAFB?
+    private var status = (instructions: UInt64(0), pc: UInt32(0))
+    /// Set by the emulation thread when it stops; `machine` is then safe to read.
+    private var finishReason: String?
+    private(set) var recent: [UInt32] = []
+
+    init(machine: Quadra700, limit: UInt64?) {
+        self.machine = machine
+        self.limit = limit
+    }
+
+    func start() {
+        let thread = Thread { [self] in run() }
+        thread.qualityOfService = .userInteractive
+        thread.name = "Quadra 700 emulation"
+        thread.start()
+    }
+
+    func stop() { lock.withLock { running = false } }
+    func send(_ input: Input) { lock.withLock { inputs.append(input) } }
+
+    /// Everything produced since the last call; `reason` is non-nil once execution stopped.
+    func collect() -> (audio: [[Float]], video: DAFB?, instructions: UInt64, pc: UInt32, reason: String?) {
+        lock.withLock {
+            defer { audioChunks.removeAll(keepingCapacity: true); video = nil }
+            return (audioChunks, video, status.instructions, status.pc, finishReason)
+        }
+    }
+
+    private func run() {
+        let rate = Double(Quadra700.instructionsPerFrame) * 60
+        var clockOrigin = ProcessInfo.processInfo.systemUptime
+        var instructionOrigin = machine.executedInstructions
+        var nextVideo = 0.0
+        var reason = "stopped"
+        do {
+            while true {
+                let pending: [Input]? = lock.withLock {
+                    guard running else { return nil }
+                    defer { inputs.removeAll(keepingCapacity: true) }
+                    return inputs
+                }
+                guard let pending else { break }
+                for input in pending {
+                    switch input {
+                    case .key(let code, let down): machine.bus.adb.key(code, down: down)
+                    case .mouse(let dx, let dy, let down): machine.bus.adb.mouse(dx: dx, dy: dy, down: down)
+                    case .release: machine.bus.adb.releaseInput()
+                    }
+                }
+                let now = ProcessInfo.processInfo.systemUptime
+                var target = instructionOrigin + UInt64(max(0, now - clockOrigin) * rate)
+                // Do not accumulate unbounded catch-up work after a host pause or debugger stop.
+                if target > machine.executedInstructions + 600_000 {
+                    target = machine.executedInstructions + 600_000
+                    instructionOrigin = target
+                    clockOrigin = now
+                }
+                if let limit, machine.executedInstructions >= limit { reason = "instruction limit reached"; break }
+                if machine.executedInstructions >= target {
+                    // Ahead of real time: wait for roughly the time 20,000 instructions take.
+                    Thread.sleep(forTimeInterval: min(0.002, Double(machine.executedInstructions + 20_000 - target) / rate))
+                    continue
+                }
+                recent.append(machine.cpu.programCounter)
+                if recent.count > 24 { recent.removeFirst() }
+                let untilAudio = Quadra700.instructionsPerFrame - machine.executedInstructions % Quadra700.instructionsPerFrame
+                let count = min(20_000, target - machine.executedInstructions, untilAudio,
+                                (limit ?? .max) - machine.executedInstructions)
+                try machine.run(instructions: Int(count))
+                let frameEnd = machine.executedInstructions % Quadra700.instructionsPerFrame == 0
+                let audio = frameEnd ? machine.bus.easc.drainSpeakerAudio() : []
+                let publishVideo = now >= nextVideo
+                if publishVideo { nextVideo = now + 1.0 / 60 }
+                lock.withLock {
+                    // Bounded if the main thread stalls; ClassicAudio drops excess anyway.
+                    if !audio.isEmpty && audioChunks.count < 16 { audioChunks.append(audio) }
+                    if publishVideo { video = machine.bus.video } // copy-on-write snapshot
+                    status = (machine.executedInstructions, machine.cpu.programCounter)
+                }
+            }
+        } catch {
+            reason = "halted: \(error)"
+        }
+        let audio = machine.bus.easc.drainSpeakerAudio()
+        lock.withLock {
+            if !audio.isEmpty { audioChunks.append(audio) }
+            video = machine.bus.video
+            status = (machine.executedInstructions, machine.cpu.programCounter)
+            finishReason = reason
+        }
+    }
+}
+
+/// Live Quadra 700 window. Emulation runs on `QuadraEmulator`'s thread; this class presents
+/// its frames and audio. When execution stops (halt or limit) the last frame stays visible
+/// and the title shows why.
 @MainActor
 final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private var machine: Quadra700
-    private let limit: UInt64?
+    private let emulator: QuadraEmulator
     private let snapshot: String?
+    private let unlimited: Bool
     private var timer: Timer?
     private let audio = ClassicAudio(sampleRate: Double(EASC.sampleRate), channels: 2)
-    private var clockOrigin = ProcessInfo.processInfo.systemUptime
-    private var instructionOrigin: UInt64 = 0
     private let imageView = PixelView()
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
-    private var recent: [UInt32] = []
-    private var nextRefresh = 0.0
     private var nextTitle = 0.0
+    private var pixels: [UInt8] = []
     private var displayedBytes = Data()
     private var displayedWidth = 0
     private var displayedHeight = 0
@@ -146,8 +251,8 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var displayedDirect = false
 
     init(machine: Quadra700, limit: Int, snapshot: String?) {
-        self.machine = machine
-        self.limit = limit == 0 ? nil : UInt64(limit)
+        emulator = QuadraEmulator(machine: machine, limit: limit == 0 ? nil : UInt64(limit))
+        unlimited = limit == 0
         self.snapshot = snapshot
         super.init()
     }
@@ -161,9 +266,10 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.submenu = appMenu
         menu.addItem(item)
         app.mainMenu = menu
-        imageView.onKey = { [weak self] code, down in self?.machine.bus.adb.key(code, down: down) }
-        imageView.onMouse = { [weak self] dx, dy, down in self?.machine.bus.adb.mouse(dx: dx, dy: dy, down: down) }
-        imageView.onRelease = { [weak self] in self?.machine.bus.adb.releaseInput() }
+        let emulator = emulator
+        imageView.onKey = { code, down in emulator.send(.key(code, down)) }
+        imageView.onMouse = { dx, dy, down in emulator.send(.mouse(dx, dy, down)) }
+        imageView.onRelease = { emulator.send(.release) }
         window.contentView = imageView
         imageView.setAccessibilityElement(true)
         imageView.setAccessibilityRole(.image)
@@ -177,60 +283,26 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeFirstResponder(imageView)
         app.activate(ignoringOtherApps: true)
         do { try audio.start() } catch { print("Quadra audio unavailable: \(error)") }
-        clockOrigin = ProcessInfo.processInfo.systemUptime
-        instructionOrigin = machine.executedInstructions
-        scheduleTick(after: 1.0 / 240)
+        emulator.start()
+        // Collects audio a frame at a time (16.7 ms) and presents at most 60 frames a second.
+        timer = Timer(timeInterval: 1.0 / 120, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer!, forMode: .common)
         app.run()
     }
 
-    private func scheduleTick(after delay: Double) {
-        timer = Timer(timeInterval: delay, target: self, selector: #selector(tick), userInfo: nil, repeats: false)
-        RunLoop.main.add(timer!, forMode: .common)
-    }
-
     @objc private func tick() {
+        let output = emulator.collect()
+        for chunk in output.audio { audio.enqueue(chunk) }
+        if let video = output.video { refresh(video) }
+        if let reason = output.reason { return finish(reason) }
         let now = ProcessInfo.processInfo.systemUptime
-        let rate = Double(Quadra700.instructionsPerFrame) * 60
-        var target = instructionOrigin + UInt64(max(0, now - clockOrigin) * rate)
-        // Do not accumulate unbounded catch-up work after a host pause or debugger stop.
-        if target > machine.executedInstructions + 600_000 {
-            target = machine.executedInstructions + 600_000
-            instructionOrigin = target
-            clockOrigin = now
-        }
-        let deadline = now + 0.006
-        do {
-            while machine.executedInstructions < target && ProcessInfo.processInfo.systemUptime < deadline {
-                recent.append(machine.cpu.programCounter)
-                if recent.count > 24 { recent.removeFirst() }
-                if let limit, machine.executedInstructions >= limit { return finish("instruction limit reached") }
-                let untilAudio = Quadra700.instructionsPerFrame - machine.executedInstructions % Quadra700.instructionsPerFrame
-                let count = min(2_000, target - machine.executedInstructions, untilAudio,
-                                (limit ?? UInt64.max) - machine.executedInstructions)
-                try machine.run(instructions: Int(count))
-                if machine.executedInstructions % Quadra700.instructionsPerFrame == 0 {
-                    audio.enqueue(machine.bus.easc.drainSpeakerAudio())
-                }
-            }
-            let now = ProcessInfo.processInfo.systemUptime
-            if now >= nextRefresh {
-                nextRefresh = now + 1.0 / 30
-                refresh()
-            }
-            if now >= nextTitle {
-                nextTitle = now + 1
-                window.title = "Quadra 700 — \(machine.executedInstructions / 1_000_000)M instructions\(limit == nil ? " (unlimited)" : ""), PC $\(hex(machine.cpu.programCounter))"
-            }
-            let elapsed = ProcessInfo.processInfo.systemUptime - clockOrigin
-            let emulated = (Double(machine.executedInstructions) - Double(instructionOrigin)) / rate
-            scheduleTick(after: emulated < elapsed ? 0.0001 : 1.0 / 240)
-        } catch {
-            finish("halted: \(error)")
+        if now >= nextTitle {
+            nextTitle = now + 1
+            window.title = "Quadra 700 — \(output.instructions / 1_000_000)M instructions\(unlimited ? " (unlimited)" : ""), PC $\(hex(output.pc))"
         }
     }
 
-    private func refresh() {
-        let video = machine.bus.video
+    private func refresh(_ video: DAFB) {
         let width = min(video.width, 2048), height = min(video.height, 2048)
         guard video.displayEnabled, width > 0, height > 0 else { return }
         let start = Int(video.base), row = video.rowBytes
@@ -239,21 +311,14 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let data: Data
         let imageRow: Int
         if direct {
-            // Guest millions pixels are already xRGB: copy the raster without decoding
-            // every pixel and then converting it back into bytes on the main thread.
+            // Guest millions pixels are already xRGB: copy the raster without decoding.
             data = video.vram.withUnsafeBytes {
                 Data(bytes: $0.baseAddress!.advanced(by: start), count: (height - 1) * row + width * 4)
             }
             imageRow = row
         } else {
-            let frame = video.frame()
-            var bytes = [UInt8](repeating: 255, count: width * height * 4)
-            for (index, pixel) in frame.pixels.enumerated() {
-                bytes[index * 4] = UInt8(truncatingIfNeeded: pixel >> 16)
-                bytes[index * 4 + 1] = UInt8(truncatingIfNeeded: pixel >> 8)
-                bytes[index * 4 + 2] = UInt8(truncatingIfNeeded: pixel)
-            }
-            data = Data(bytes)
+            _ = video.renderRGBA(into: &pixels)
+            data = Data(pixels)
             imageRow = width * 4
         }
         guard data != displayedBytes || width != displayedWidth || height != displayedHeight
@@ -276,19 +341,19 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         imageView.image = image
     }
 
+    /// Called once the emulation thread has stopped, so `emulator.machine` is no longer mutated.
     private func finish(_ reason: String) {
         imageView.releaseInput()
         timer?.invalidate()
         timer = nil
-        audio.enqueue(machine.bus.easc.drainSpeakerAudio())
         audio.finish()
-        refresh()
+        let machine = emulator.machine
         window.title = "Quadra 700 — \(reason) at PC $\(hex(machine.cpu.programCounter)) after \(machine.executedInstructions) instructions"
         print("Quadra 700 \(reason)")
         print("PC=\(hex(machine.cpu.programCounter)) SR=\(hex(UInt32(machine.cpu.statusRegister))) instructions=\(machine.executedInstructions)")
         print("D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "))
         print("A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "))
-        print("Recent PCs: \(recent.map(hex).joined(separator: " "))")
+        print("Recent PCs: \(emulator.recent.map(hex).joined(separator: " "))")
         if let snapshot { try? saveQuadraScreen(machine.bus.video, to: snapshot) }
         fflush(stdout)
     }
@@ -298,6 +363,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillResignActive(_ notification: Notification) { imageView.releaseInput() }
     func applicationWillTerminate(_ notification: Notification) {
         imageView.releaseInput()
+        emulator.stop()
         audio.stop()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
