@@ -23,7 +23,9 @@ import Testing
     for index: UInt32 in [0, 1, 2, 3, 4, 5, 7] { check ^= try bus.readByte(at: 0x5000_8000 + index) }
     #expect(check == 0xFF)
     // Unimplemented devices report themselves.
-    #expect(throws: Quadra700BusError.unimplementedDevice("SONIC Ethernet", 0x5000_A000)) { try bus.readByte(at: 0x5000_A000) }
+    // SONIC silicon revision 6 in the low word of register $28; empty NuBus slot space bus-errors.
+    #expect(try bus.readByte(at: 0x5000_A0A3) == 6)
+    #expect(throws: Quadra700BusFault(faultAddress: 0xFEFF_FFFF, faultIsWrite: false)) { try bus.readByte(at: 0xFEFF_FFFF) }
 }
 
 @Test func quadra700SilentEASCIdentifiesItself() throws {
@@ -97,4 +99,26 @@ import Testing
     _ = try bus.readByte(at: base + 0x50)
     try bus.writeByte(0x12, at: base + 0x30)
     #expect(try bus.readByte(at: base + 0x50) == 0x20) // disconnect
+}
+
+
+@Test func quadra700DAFBRegistersPaletteAndTwoMegabyteVRAM() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    #expect(DAFB.vramSize == 2 * 1024 * 1024)
+    try bus.writeLong(0x1234_5678, at: 0xF91F_FFFC)
+    #expect(try bus.readLong(at: 0xF91F_FFFC) == 0x1234_5678)
+    try bus.writeLong(0x80, at: 0xF980_0008) // stride 512 bytes
+    #expect(try bus.readLong(at: 0xF980_0008) == 0x80 && bus.video.stride == 512)
+    #expect(try bus.readLong(at: 0xF980_002C) >> 9 == 1) // DAFB version 1
+    #expect(try bus.readLong(at: 0xF980_001C) == 1)    // Hi-Res monitor sense 6, inverted
+    try bus.writeLong(5, at: 0xF980_0200)                // palette address 5
+    for c: UInt32 in [0x11, 0x22, 0x33] { try bus.writeLong(c, at: 0xF980_0210) }
+    #expect(bus.video.palette[5] == 0x112233)
+    try bus.writeLong(0x1C, at: 0xF980_0220)             // 24-bit
+    #expect(bus.video.bitsPerPixel == 32)
+    try bus.writeLong(1, at: 0xF980_0104)                // VBL interrupt enable
+    bus.frameTick()
+    #expect(bus.video.interruptRequested && bus.via2.inputA & 0x40 == 0)
+    _ = try bus.readLong(at: 0xF980_0114)                // clear VBL
+    #expect(!bus.video.interruptRequested)
 }

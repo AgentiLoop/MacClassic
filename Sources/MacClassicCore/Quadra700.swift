@@ -6,6 +6,8 @@ public struct Quadra700 {
     /// The MC68040 core supplies no cycle counts; VIAs (C7M/10 = 783.36 kHz) against a
     /// 25 MHz CPU are approximated as one VIA tick per this many instructions.
     public static let instructionsPerVIATick = 4
+    /// Approximate 60 Hz frame at 25 MHz assuming ~2 clocks per instruction.
+    public static let instructionsPerFrame: UInt64 = 200_000
     public var cpu = MC68040()
     public var bus: Quadra700Bus
     public private(set) var executedInstructions: UInt64 = 0
@@ -28,6 +30,7 @@ public struct Quadra700 {
         try cpu.step(memory: &bus)
         executedInstructions &+= 1
         if executedInstructions % UInt64(Self.instructionsPerVIATick) == 0 { bus.tickVIAs() }
+        if executedInstructions % Self.instructionsPerFrame == 0 { bus.frameTick() }
         let level = bus.via2.interruptRequested ? 2 : bus.via1.interruptRequested ? 1 : 0
         if level != 0 { try cpu.interrupt(level: level, memory: &bus) }
     }
@@ -82,6 +85,9 @@ public struct Quadra700Bus: M68KBus {
     /// NCR 53C96 at $5000F000 (register = A4–A7), pseudo-DMA at $5000F100; IRQ drives
     /// VIA2 CB2 active low (MAME macqd700/dafb turboscsi).
     public var scsi = NCR53C96()
+    public var video = DAFB()
+    /// SONIC at $5000A000; its interrupt drives VIA2 PA0 active low.
+    public var ethernet = SONIC()
     private var rtc = RTCParameterRAM()
 
     public init(rom: [UInt8]) throws {
@@ -123,6 +129,7 @@ public struct Quadra700Bus: M68KBus {
         case 0x2000..<0x4000: return via2.read(Self.viaRegister(offset))
         case 0x8000..<0x8008: return Self.macPROM(Int(offset & 7))
         case 0xE000..<0xF000: return mcu.read(Int(offset - 0xE000))
+        case 0xA000..<0xB100: return ethernet.read(Int(offset - 0xA000))
         case 0xF000..<0xF100:
             defer { updateSCSIInterrupt() }
             return scsi.read(Int((offset >> 4) & 15))
@@ -158,6 +165,9 @@ public struct Quadra700Bus: M68KBus {
         case 0x2000..<0x4000: via2.write(value, to: Self.viaRegister(offset))
         case 0x8000..<0x8008: break
         case 0xE000..<0xF000: mcu.write(value, to: Int(offset - 0xE000))
+        case 0xA000..<0xB100:
+            ethernet.write(value, to: Int(offset - 0xA000))
+            via2.inputA = ethernet.interruptRequested ? via2.inputA & ~1 : via2.inputA | 1
         case 0xF000..<0xF100:
             try scsi.write(value, to: Int((offset >> 4) & 15))
             updateSCSIInterrupt()
@@ -175,13 +185,51 @@ public struct Quadra700Bus: M68KBus {
         }
     }
 
+    /// DAFB VRAM ($F9000000–$F91FFFFF) and registers ($F9800000–$F98003FF).
+    private mutating func videoRead(_ address: UInt32) -> UInt8? {
+        if address >= DAFB.vramBase && address < DAFB.vramBase + 0x20_0000 { return video.readVRAM(Int(address - DAFB.vramBase)) }
+        if address >= DAFB.registerBase && address < DAFB.registerBase + 0x400 {
+            defer { updateVideoInterrupt() }
+            return video.read(Int(address - DAFB.registerBase))
+        }
+        return nil
+    }
+
+    private mutating func videoWrite(_ value: UInt8, _ address: UInt32) -> Bool {
+        if address >= DAFB.vramBase && address < DAFB.vramBase + 0x20_0000 {
+            video.writeVRAM(value, at: Int(address - DAFB.vramBase))
+            return true
+        }
+        if address >= DAFB.registerBase && address < DAFB.registerBase + 0x400 {
+            video.write(value, to: Int(address - DAFB.registerBase))
+            updateVideoInterrupt()
+            return true
+        }
+        return false
+    }
+
+    /// Called once per emulated frame: VIA1 CA1 receives the 60.15 Hz tick through VIA2 PB7
+    /// in MAME; here VIA1 CA1 is pulsed directly and DAFB raises its VBL interrupt.
+    public mutating func frameTick() {
+        via1.setLine(.ca1, high: false)
+        via1.setLine(.ca1, high: true)
+        video.verticalBlank()
+        updateVideoInterrupt()
+    }
+
+    /// DAFB is NuBus slot $E for interrupts: VIA2 PA6 low and CA1 falling edge while pending.
+    private mutating func updateVideoInterrupt() {
+        let pending = video.interruptRequested
+        via2.inputA = pending ? via2.inputA & ~0x40 : via2.inputA | 0x40
+        via2.setLine(.ca1, high: !pending)
+    }
+
     private mutating func updateSCSIInterrupt() {
         via2.setLine(.cb2, high: !scsi.interruptRequested)
     }
 
     static func unimplementedDevice(_ offset: UInt32) -> String? {
         switch offset {
-        case 0xA000..<0xB100: return "SONIC Ethernet"
         default: return nil
         }
     }
@@ -202,23 +250,25 @@ public struct Quadra700Bus: M68KBus {
             return rom[Int(address & 0x000F_FFFF)]
         }
         if Self.ioRange.contains(address) { return try readIO(at: address) }
+        if let value = videoRead(address) { return value }
         if overlayEnabled && address < UInt32(Self.romSize) { return rom[Int(address)] }
         if let index = ramIndex(address) { return ram[index] }
         // RAM space past the two banks reads 0 (MAME default for unmapped space).
         if address < 0x4000_0000 { return 0 }
-        throw Quadra700BusError.unmappedRead(address)
+        throw Quadra700BusFault(faultAddress: address, faultIsWrite: false)
     }
 
     public mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         if (0x4000_0000..<0x5000_0000).contains(address) { return }
         if Self.ioRange.contains(address) { return try writeIO(value, at: address) }
+        if videoWrite(value, address) { return }
         if overlayEnabled && address < UInt32(Self.romSize) { return }
         if let index = ramIndex(address) {
             ram[index] = value
             return
         }
         if address < 0x4000_0000 { return }
-        throw Quadra700BusError.unmappedWrite(address, value)
+        throw Quadra700BusFault(faultAddress: address, faultIsWrite: true)
     }
 
     /// VIA word reads return the register on both lanes; a word write reaches it once.
@@ -259,7 +309,9 @@ public struct Quadra700Bus: M68KBus {
         mcu.reset()
         scc.reset()
         swim.reset()
+        ethernet.reset()
         scsi.reset()
+        via2.setLine(.ca1, high: true)
         rtc.resetSerial()
         via1.inputA = 0xC1
         via1.inputB = (via1.inputB & ~1) | rtc.data
@@ -267,4 +319,11 @@ public struct Quadra700Bus: M68KBus {
         via2.inputB = 0xCF
         via2.setLine(.cb2, high: true)
     }
+}
+
+/// Bus error (/TEA): nothing answers, e.g. an empty NuBus slot. The 68040 takes an
+/// access-error exception, which the ROM uses to probe slots.
+public struct Quadra700BusFault: M68KAccessFault, Equatable {
+    public let faultAddress: UInt32
+    public let faultIsWrite: Bool
 }
