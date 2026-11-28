@@ -362,6 +362,16 @@ public struct Quadra700Bus: M68KBus {
 
     /// VIA word reads return the register on both lanes; a word write reaches it once.
     public mutating func readWord(at address: UInt32) throws -> UInt16 {
+        if mcu.contiguous, !overlayEnabled || address >= UInt32(Self.romSize),
+           address <= UInt32(Self.ramSize - 2) {
+            let i = Int(address)
+            return UInt16(ram[i]) << 8 | UInt16(ram[i + 1])
+        }
+        if (0x4000_0000..<0x5000_0000).contains(address), address & 0xFFFFF <= 0xFFFFE {
+            overlayEnabled = false
+            let i = Int(address & 0xFFFFF)
+            return UInt16(rom[i]) << 8 | UInt16(rom[i + 1])
+        }
         if Self.ioRange.contains(address) && address & 0x3_FFFF < 0x4000 && address < 0x5100_0000 {
             let value = UInt16(try readByte(at: address))
             return value << 8 | value
@@ -371,11 +381,30 @@ public struct Quadra700Bus: M68KBus {
     }
 
     public mutating func readLong(at address: UInt32) throws -> UInt32 {
+        if mcu.contiguous, !overlayEnabled || address >= UInt32(Self.romSize),
+           address <= UInt32(Self.ramSize - 4) {
+            let i = Int(address)
+            return UInt32(ram[i]) << 24 | UInt32(ram[i + 1]) << 16
+                | UInt32(ram[i + 2]) << 8 | UInt32(ram[i + 3])
+        }
+        if (0x4000_0000..<0x5000_0000).contains(address), address & 0xFFFFF <= 0xFFFFC {
+            overlayEnabled = false
+            let i = Int(address & 0xFFFFF)
+            return UInt32(rom[i]) << 24 | UInt32(rom[i + 1]) << 16
+                | UInt32(rom[i + 2]) << 8 | UInt32(rom[i + 3])
+        }
         let high = try readWord(at: address)
         return UInt32(high) << 16 | UInt32(try readWord(at: address &+ 2))
     }
 
     public mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
+        if mcu.contiguous, !overlayEnabled || address >= UInt32(Self.romSize),
+           address <= UInt32(Self.ramSize - 2) {
+            let i = Int(address)
+            ram[i] = UInt8(value >> 8)
+            ram[i + 1] = UInt8(truncatingIfNeeded: value)
+            return
+        }
         if Self.ioRange.contains(address) && address & 0x3_FFFF < 0x4000 && address < 0x5100_0000 {
             return try writeByte(UInt8(truncatingIfNeeded: value), at: address)
         }
@@ -384,6 +413,15 @@ public struct Quadra700Bus: M68KBus {
     }
 
     public mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
+        if mcu.contiguous, !overlayEnabled || address >= UInt32(Self.romSize),
+           address <= UInt32(Self.ramSize - 4) {
+            let i = Int(address)
+            ram[i] = UInt8(value >> 24)
+            ram[i + 1] = UInt8(truncatingIfNeeded: value >> 16)
+            ram[i + 2] = UInt8(truncatingIfNeeded: value >> 8)
+            ram[i + 3] = UInt8(truncatingIfNeeded: value)
+            return
+        }
         try writeWord(UInt16(value >> 16), at: address)
         try writeWord(UInt16(truncatingIfNeeded: value), at: address &+ 2)
     }
