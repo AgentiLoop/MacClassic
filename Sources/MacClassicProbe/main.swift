@@ -89,13 +89,15 @@ guard let limit = Int(positional.count == 2 ? positional[1] : defaultLimit),
 if machineName == "quadra700" {
     // Reject unsupported features before opening either the ROM or a disk image.
     guard resolution == nil || resolution == "640x480" || resolution == "1024x768" else {
-        print("Quadra --resolution requires 640x480 (default) or 1024x768; the ROM programs DAFB for the selected monitor.")
+        print("Quadra --resolution requires 640x480 (default) or 1024x768 (experimental ROM extension).")
         exit(2)
     }
     do {
         let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
-        var machine = try Quadra700(rom: rom)
-        if resolution == "1024x768" { machine.bus.video.monitor = .rgb1024x768 }
+        var machine = try Quadra700(rom: rom, monitor: resolution == "1024x768" ? .rgb1024x768 : .hiRes640x480)
+        if resolution == "1024x768" {
+            print("Experimental 1024x768: ROM patched in memory only; color two-page stride/timing retained. Not a stock Quadra monitor mode.")
+        }
         if let diskPath {
             let url = URL(fileURLWithPath: diskPath)
             let disk = writableDisk ? try SCSIDisk(writableImageAt: url)
