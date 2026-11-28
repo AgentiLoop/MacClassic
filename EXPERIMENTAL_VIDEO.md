@@ -4,7 +4,7 @@ The default remains 512×342. Opt in to a larger guest desktop (not just host
 window magnification):
 
 ```sh
-swift run -c release MacClassicProbe \
+swift run -c release Classic \
   'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 \
   --disk IMG/macos755-classic-v3-scsi.img --display --resolution 1024x768
 ```

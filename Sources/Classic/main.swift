@@ -83,7 +83,7 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--snapshot path.png]")
+    print("Usage: Classic <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--snapshot path.png]")
     exit(2)
 }
 let defaultLimit = machineName == "quadra700" && display ? "0" : "100000"

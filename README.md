@@ -17,14 +17,14 @@ swift test -c release
 Example using the local Classic ROM and prepared v3 SCSI image:
 
 ```sh
-swift run -c release MacClassicProbe 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 --disk IMG/macos755-classic-v3-scsi.img --display --resolution 1024x768
+swift run -c release Classic 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 --disk IMG/macos755-classic-v3-scsi.img --display --resolution 1024x768
 ```
 
 Supply your own ROM and disk image. The command assumes those local paths exist.
 The large positive instruction limit is a practical long-running budget, not an
-unlimited mode. The default limit is 100,000 (`Sources/MacClassicProbe/main.swift`).
+unlimited mode. The default limit is 100,000 (`Sources/Classic/main.swift`).
 
-Options (`Sources/MacClassicProbe/main.swift`):
+Options (`Sources/Classic/main.swift`):
 
 - `--disk path`: attach an image read-only as SCSI ID 0 (unchanged default).
 - `--writable-disk path`: attach an existing working copy read/write as SCSI ID 0.
@@ -36,23 +36,23 @@ Options (`Sources/MacClassicProbe/main.swift`):
   hash and patch an in-memory copy only (`Sources/MacClassicCore/ClassicVideoMode.swift:43–89`).
 - `--snapshot path.png`: save a PNG on an execution diagnostic, terminal STOP or
   instruction-limit completion. Headless snapshots work too. Closing the display
-  window alone does not save a snapshot (`Sources/MacClassicProbe/main.swift`;
-  `Sources/MacClassicProbe/ClassicDisplay.swift:240–277`).
+  window alone does not save a snapshot (`Sources/Classic/main.swift`;
+  `Sources/Classic/ClassicDisplay.swift:240–277`).
 
 Click the display to capture input; that first click is not sent to the guest.
 Escape releases input, and losing focus releases it too. Command-Q remains a host
 quit shortcut. Other supported keys and mouse motion are forwarded to ADB
-(`Sources/MacClassicProbe/ClassicDisplay.swift:45–139,187–190,256–267`).
+(`Sources/Classic/ClassicDisplay.swift:45–139,187–190,256–267`).
 
 The window preserves its last frame after execution halts and reports the reason
 in its title. Audio startup is attempted automatically in display mode; failure
 is reported without preventing the window from running. Pacing runs one emulated
 raster frame per host timer tick, without a catch-up loop
-(`Sources/MacClassicProbe/ClassicDisplay.swift:207–253`).
+(`Sources/Classic/ClassicDisplay.swift:207–253`).
 
 Headless exit codes are 0 for normal completion/STOP, 1 for an execution diagnostic,
 and 2 for argument/load/snapshot errors. Display mode returns 0 when its run loop
-returns; this does not certify guest boot success (`Sources/MacClassicProbe/main.swift`).
+returns; this does not certify guest boot success (`Sources/Classic/main.swift`).
 
 ## Implemented scope and limits
 
@@ -86,7 +86,7 @@ Make a separate working copy once; reuse that copy on later launches:
 
 ```sh
 cp -n IMG/macos755-classic-v3-scsi.img IMG/macos755-classic-writable.img
-swift run -c release MacClassicProbe 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 --writable-disk IMG/macos755-classic-writable.img --display --resolution 1024x768
+swift run -c release Classic 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 --writable-disk IMG/macos755-classic-writable.img --display --resolution 1024x768
 ```
 
 Completed SCSI writes are written and synchronized to the working file before
