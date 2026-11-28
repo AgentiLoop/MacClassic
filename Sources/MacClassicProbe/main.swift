@@ -27,10 +27,19 @@ var display = false
 var snapshot: String?
 var diskPath: String?
 var writableDisk = false
+var machineName = "classic"
 var videoMode = ClassicVideoMode.classic
+var resolutionSpecified = false
 var index = 0
 while index < arguments.count {
     switch arguments[index] {
+    case "--machine":
+        index += 1
+        guard index < arguments.count, ["classic", "quadra700"].contains(arguments[index]) else {
+            print("--machine requires classic or quadra700 (experimental, not bootable yet).")
+            exit(2)
+        }
+        machineName = arguments[index]
     case "--display": display = true
     case "--resolution":
         index += 1
@@ -39,6 +48,7 @@ while index < arguments.count {
             exit(2)
         }
         videoMode = mode
+        resolutionSpecified = true
     case "--disk", "--writable-disk":
         guard diskPath == nil else {
             print("Choose exactly one --disk or --writable-disk image.")
@@ -58,17 +68,53 @@ while index < arguments.count {
             exit(2)
         }
         snapshot = arguments[index]
-    default: positional.append(arguments[index])
+    default:
+        guard !arguments[index].hasPrefix("--") else {
+            print("Unknown option: \(arguments[index])")
+            exit(2)
+        }
+        positional.append(arguments[index])
     }
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|800x600|1024x768] [--snapshot path.png]")
+    print("Usage: MacClassicProbe <ROM path> [instruction limit, default 100000] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|800x600|1024x768] [--snapshot path.png]")
     exit(2)
 }
 guard let limit = Int(positional.count == 2 ? positional[1] : "100000"), limit > 0 else {
     print("Instruction limit must be a positive integer.")
     exit(2)
+}
+
+if machineName == "quadra700" {
+    // Reject unsupported features before opening either the ROM or a disk image.
+    guard diskPath == nil else {
+        print("Quadra 700 SCSI is not implemented; no disk image was opened. Writable HD boot is not available yet.")
+        exit(2)
+    }
+    guard !display, snapshot == nil, !resolutionSpecified else {
+        print("Quadra 700 video is not implemented; use headless bring-up without display, snapshot or resolution options.")
+        exit(2)
+    }
+    do {
+        let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
+        var machine = try Quadra700(rom: rom)
+        print("Experimental Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes. Not bootable yet.")
+        print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
+        do {
+            for _ in 0..<limit { try machine.step() }
+        } catch {
+            print("Execution halted: \(error)")
+            print("PC=\(hex(machine.cpu.programCounter)) SR=\(hex(UInt32(machine.cpu.statusRegister))) instructions=\(machine.executedInstructions) overlay=\(machine.bus.overlayEnabled)")
+            exit(1)
+        }
+        print("Instruction limit reached; boot success is not implied.")
+        print("PC=\(hex(machine.cpu.programCounter)) instructions=\(machine.executedInstructions) overlay=\(machine.bus.overlayEnabled)")
+        exit(0)
+    } catch {
+        print("Unable to load Quadra 700: \(error). A 1 MiB Quadra 700 ROM is required; the Classic ROM is not compatible.")
+        exit(2)
+    }
 }
 
 do {
