@@ -1,0 +1,27 @@
+import Testing
+@testable import MacClassicCore
+
+@Test func quadra700IODecodesVIAsMirrorsAndUnmappedSpace() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    // VIA1 DDRA at register 3 ($600), reachable through the $50F00000 mirror.
+    try bus.writeByte(0x5A, at: 0x50F0_0600)
+    #expect(try bus.readByte(at: 0x5000_0600) == 0x5A)
+    #expect(bus.via1.directionA == 0x5A)
+    // VIA2 is separate; word reads return the register on both lanes.
+    try bus.writeWord(0x00A5, at: 0x5000_2600)
+    #expect(bus.via2.directionA == 0xA5)
+    #expect(try bus.readWord(at: 0x5004_2600) == 0xA5A5)
+    // VIA2 port B input reports no NuBus error; VIA1 PA has diagnostic mode disabled.
+    #expect(try bus.readByte(at: 0x5000_2000) == 0xCF)
+    #expect(try bus.readByte(at: 0x5000_1E00) & 0x81 == 0x81) // PA6 is driven low by DDRA $5A
+    // Beyond $50FFFFFF the I/O space is unmapped: reads 0, writes ignored.
+    #expect(try bus.readByte(at: 0x5100_1C00) == 0)
+    try bus.writeByte(0xFF, at: 0x5100_1C00)
+    #expect(bus.via1.interruptEnable == 0)
+    // Ethernet PROM: XOR of bytes 0–5 and byte 7 is $FF.
+    var check: UInt8 = 0
+    for index: UInt32 in [0, 1, 2, 3, 4, 5, 7] { check ^= try bus.readByte(at: 0x5000_8000 + index) }
+    #expect(check == 0xFF)
+    // Unimplemented devices report themselves.
+    #expect(throws: Quadra700BusError.unimplementedDevice("NCR 53C96 SCSI", 0x5000_F000)) { try bus.readByte(at: 0x5000_F000) }
+}

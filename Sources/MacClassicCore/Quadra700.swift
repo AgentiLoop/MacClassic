@@ -3,6 +3,9 @@ import M68K
 /// Quadra 700 bring-up harness, not yet a bootable machine.
 /// CPU implementation stays in M68K; physical mapping stays here.
 public struct Quadra700 {
+    /// The MC68040 core supplies no cycle counts; VIAs (C7M/10 = 783.36 kHz) against a
+    /// 25 MHz CPU are approximated as one VIA tick per this many instructions.
+    public static let instructionsPerVIATick = 4
     public var cpu = MC68040()
     public var bus: Quadra700Bus
     public private(set) var executedInstructions: UInt64 = 0
@@ -14,6 +17,7 @@ public struct Quadra700 {
 
     public mutating func reset() throws {
         bus.restoreROMOverlay()
+        bus.resetDevices()
         try cpu.reset(memory: &bus)
         executedInstructions = 0
     }
@@ -21,6 +25,7 @@ public struct Quadra700 {
     public mutating func step() throws {
         try cpu.step(memory: &bus)
         executedInstructions &+= 1
+        if executedInstructions % UInt64(Self.instructionsPerVIATick) == 0 { bus.tickVIAs() }
     }
 }
 
@@ -28,30 +33,111 @@ public enum Quadra700BusError: Error, Equatable {
     case invalidROMSize(Int)
     case unmappedRead(UInt32)
     case unmappedWrite(UInt32, UInt8)
+    /// A known Quadra 700 device that this bring-up bus does not emulate yet.
+    case unimplementedDevice(String, UInt32)
 }
 
-/// Initial RAM/ROM decode only. No I/O, interrupts, video, SCSI or timing yet.
-/// Reference: MAME src/mame/apple/macquadra700.cpp, quadra700_map,
-/// rom_switch_r, machine_reset and macqd700 (reviewed November 28, 2026).
+/// RAM/ROM and on-board I/O decode.
+/// Reference: MAME src/mame/apple/macquadra700.cpp (spike_state::quadra700_map, via_r/w,
+/// via2_r/w, via_in_a/b, via2_in_a/b, ethernet_mac_r, rom_switch_r, machine_reset),
+/// retrieved from mamedev/mame master on November 28, 2026; not hardware-verified.
 /// ROM reads at $40000000–$4FFFFFFF release the low-memory overlay.
 /// 36 MiB models 4 MiB onboard plus four 8 MiB SIMMs; addresses are not truncated.
 /// RAM outside the 1 MiB overlay is available from reset as a bring-up policy.
-/// Writes to ROM are ignored. Unimplemented device accesses throw host diagnostics.
+/// I/O at $50000000–$50FFFFFF ignores A18–A23 (MAME mirror $00FC0000). Like MAME's
+/// default unmapped behaviour, other I/O-space addresses read 0 and ignore writes;
+/// bus-error signalling is not modelled. Writes to ROM are ignored.
 public struct Quadra700Bus: M68KBus {
     public static let ramSize = 36 * 1024 * 1024
     public static let romSize = 1024 * 1024
+    public static let ioRange: Range<UInt32> = 0x5000_0000..<0x6000_0000
+    /// Apple OUI 00:05:02 followed by an arbitrary, fixed station address.
+    public static let ethernetAddress: [UInt8] = [0x00, 0x05, 0x02, 0x12, 0x34, 0x56]
     public private(set) var ram: [UInt8]
     public let rom: [UInt8]
     public private(set) var overlayEnabled = true
+    /// VIA1: PA reads $C0 | diagnostic-mode-disabled bit; PB3 high = no ADB interrupt;
+    /// PB0–PB2 RTC data/clock/enable as on the Classic.
+    public var via1 = VIA6522()
+    /// VIA2: PA $80 | NuBus slot IRQs (none pending, active low), PB $CF (no NuBus error).
+    public var via2 = VIA6522()
+    public var adb = ADBTransceiver()
+    private var rtc = RTCParameterRAM()
 
     public init(rom: [UInt8]) throws {
         guard rom.count == Self.romSize else { throw Quadra700BusError.invalidROMSize(rom.count) }
         self.rom = rom
         ram = [UInt8](repeating: 0, count: Self.ramSize)
+        resetDevices()
     }
 
     public mutating func restoreROMOverlay() {
         overlayEnabled = true
+    }
+
+    public mutating func tickVIAs() {
+        via1.tick()
+        via2.tick()
+    }
+
+    /// Register select is A9–A12 (MAME offset >> 8 on a 16-bit bus).
+    static func viaRegister(_ address: UInt32) -> VIA6522.Register {
+        VIA6522.Register(rawValue: Int((address >> 9) & 0x0F))!
+    }
+
+    private mutating func readIO(at address: UInt32) throws -> UInt8 {
+        guard address < 0x5100_0000 else { return 0 }
+        let offset = address & 0x3_FFFF
+        switch offset {
+        case 0x0000..<0x2000: return via1.read(Self.viaRegister(offset))
+        case 0x2000..<0x4000: return via2.read(Self.viaRegister(offset))
+        case 0x8000..<0x8008: return Self.macPROM(Int(offset & 7))
+        default:
+            if let name = Self.unimplementedDevice(offset) { throw Quadra700BusError.unimplementedDevice(name, address) }
+            return 0
+        }
+    }
+
+    private mutating func writeIO(_ value: UInt8, at address: UInt32) throws {
+        guard address < 0x5100_0000 else { return }
+        let offset = address & 0x3_FFFF
+        switch offset {
+        case 0x0000..<0x2000:
+            let register = Self.viaRegister(offset)
+            via1.write(value, to: register)
+            if register == .orb || register == .ddrb {
+                let pins = via1.outputB | ~via1.directionB
+                rtc.drive(pins)
+                via1.inputB = (via1.inputB & ~1) | rtc.data
+                adb.select((pins >> 4) & 3)
+                adb.driveStatus(via: &via1)
+            }
+        case 0x2000..<0x4000: via2.write(value, to: Self.viaRegister(offset))
+        case 0x8000..<0x8008: break
+        default:
+            if let name = Self.unimplementedDevice(offset) { throw Quadra700BusError.unimplementedDevice(name, address) }
+        }
+    }
+
+    static func unimplementedDevice(_ offset: UInt32) -> String? {
+        switch offset {
+        case 0xA000..<0xB100: return "SONIC Ethernet"
+        case 0xC000..<0xE000: return "SCC 85C30"
+        case 0xF000..<0xF102: return "NCR 53C96 SCSI"
+        case 0x1_4000..<0x1_6000: return "EASC sound"
+        case 0x1_E000..<0x2_0000: return "SWIM floppy"
+        default: return nil
+        }
+    }
+
+    /// MAME stores the PROM bit-reversed; byte 7 makes the XOR of bytes 0–5 and 7 equal $FF.
+    static func macPROM(_ index: Int) -> UInt8 {
+        func reversed(_ byte: UInt8) -> UInt8 {
+            (0..<8).reduce(0) { $0 | ((byte >> $1) & 1) << (7 - $1) }
+        }
+        if index < 6 { return reversed(ethernetAddress[index]) }
+        if index == 7 { return (0..<6).reduce(UInt8(0)) { $0 ^ reversed(ethernetAddress[$1]) } ^ 0xFF }
+        return 0
     }
 
     public mutating func readByte(at address: UInt32) throws -> UInt8 {
@@ -59,6 +145,7 @@ public struct Quadra700Bus: M68KBus {
             overlayEnabled = false
             return rom[Int(address & 0x000F_FFFF)]
         }
+        if Self.ioRange.contains(address) { return try readIO(at: address) }
         if overlayEnabled && address < UInt32(Self.romSize) { return rom[Int(address)] }
         if address < UInt32(Self.ramSize) { return ram[Int(address)] }
         throw Quadra700BusError.unmappedRead(address)
@@ -66,6 +153,7 @@ public struct Quadra700Bus: M68KBus {
 
     public mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         if (0x4000_0000..<0x5000_0000).contains(address) { return }
+        if Self.ioRange.contains(address) { return try writeIO(value, at: address) }
         if overlayEnabled && address < UInt32(Self.romSize) { return }
         if address < UInt32(Self.ramSize) {
             ram[Int(address)] = value
@@ -74,7 +162,12 @@ public struct Quadra700Bus: M68KBus {
         throw Quadra700BusError.unmappedWrite(address, value)
     }
 
+    /// VIA word reads return the register on both lanes; a word write reaches it once.
     public mutating func readWord(at address: UInt32) throws -> UInt16 {
+        if Self.ioRange.contains(address) && address & 0x3_FFFF < 0x4000 && address < 0x5100_0000 {
+            let value = UInt16(try readByte(at: address))
+            return value << 8 | value
+        }
         let high = try readByte(at: address)
         return UInt16(high) << 8 | UInt16(try readByte(at: address &+ 1))
     }
@@ -85,6 +178,9 @@ public struct Quadra700Bus: M68KBus {
     }
 
     public mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
+        if Self.ioRange.contains(address) && address & 0x3_FFFF < 0x4000 && address < 0x5100_0000 {
+            return try writeByte(UInt8(truncatingIfNeeded: value), at: address)
+        }
         try writeByte(UInt8(value >> 8), at: address)
         try writeByte(UInt8(truncatingIfNeeded: value), at: address &+ 1)
     }
@@ -94,7 +190,16 @@ public struct Quadra700Bus: M68KBus {
         try writeWord(UInt16(truncatingIfNeeded: value), at: address &+ 2)
     }
 
-    // No external devices are implemented yet. CPU RESET does not reinitialize RAM
-    // or the CPU; board reset explicitly restores the overlay in Quadra700.reset().
-    public mutating func resetDevices() {}
+    /// CPU RESET reinitializes the VIAs, ADB and RTC serial state, not RAM or the CPU;
+    /// board reset additionally restores the overlay in Quadra700.reset().
+    public mutating func resetDevices() {
+        adb.reset(via: &via1)
+        via1.reset()
+        via2.reset()
+        rtc.resetSerial()
+        via1.inputA = 0xC1
+        via1.inputB = (via1.inputB & ~1) | rtc.data
+        via2.inputA = 0xFF
+        via2.inputB = 0xCF
+    }
 }
