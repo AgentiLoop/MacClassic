@@ -14,6 +14,8 @@ import tempfile
 import machfs
 from macresources import Resource, make_file
 
+from repair_hfs import repair
+
 
 def build():
     source = pathlib.Path(__file__).with_name("DesktopImport.c")
@@ -71,7 +73,8 @@ def install(source, output, replace=False):
         raise FileExistsError("Desktop Import already installed; use --replace-helper for a new upgraded copy")
     app = build()
     startup["Desktop Import"] = app
-    result = volume.write(size=length, bootable=True, desktopdb=False)
+    # machfs writes short thread records that Mac OS corrupts when the volume is renamed.
+    result = repair(volume.write(size=length, bootable=True, desktopdb=False))[0]
     check = machfs.Volume()
     check.read(result)
     # Verify every ordinary file's forks and type/creator, not merely the new app.

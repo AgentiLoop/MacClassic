@@ -9,6 +9,8 @@ import pathlib
 
 import machfs
 
+from repair_hfs import repair
+
 
 EXTENSIONS = ("Color SW 2000 Series CMM", "Apple Photo Access", "QuickTime™")
 
@@ -46,7 +48,8 @@ def prepare(source, output):
         old = ("System Folder", "Extensions", extension)
         new = ("System Folder", "Extensions (Disabled)", extension)
         expected[new] = expected.pop(old)
-    image = volume.write(size=len(original), bootable=True, desktopdb=False)
+    # machfs writes short thread records that Mac OS corrupts when the volume is renamed.
+    image = repair(volume.write(size=len(original), bootable=True, desktopdb=False))[0]
     check = machfs.Volume()
     check.read(image)
     if files(check) != expected:
