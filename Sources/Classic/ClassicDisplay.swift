@@ -213,6 +213,14 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 try machine.step()
                 if machine.cpu.isStopped && machine.cpu.statusRegister & 0x0700 == 0x0700 {
                     finish("CPU stopped")
+                    if machine.bus.scsi.disk?.canEject == true {
+                        do {
+                            try machine.bus.scsi.disk?.eject()
+                            window.title = "MacClassic — CPU stopped; disk image closed"
+                        } catch {
+                            window.title = "MacClassic — disk close failed: \(error)"
+                        }
+                    }
                     return
                 }
             }
@@ -243,7 +251,40 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
         fflush(stdout)
     }
 
+    private func prepareToQuit() -> Bool {
+        screen.releaseInput()
+        var force = false
+        if machine.bus.scsi.disk?.canEject == false {
+            let alert = NSAlert()
+            alert.messageText = "Shut down the emulated Mac first"
+            alert.informativeText = "The writable disk is still mounted, dirty, or its unmount state cannot be verified. Choose Shut Down inside the guest, then quit. Quitting anyway can lose data or corrupt the disk."
+            alert.addButton(withTitle: "Return to Mac")
+            alert.addButton(withTitle: "Quit Anyway (Unsafe)")
+            guard alert.runModal() == .alertSecondButtonReturn else { return false }
+            force = true
+        }
+        do {
+            try machine.bus.scsi.disk?.eject(force: force)
+            timer?.invalidate()
+            timer = nil
+            return true
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Unable to close disk image"
+            alert.informativeText = String(describing: error)
+            alert.runModal()
+            return false
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        prepareToQuit() ? .terminateNow : .terminateCancel
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { prepareToQuit() }
+
     func applicationWillTerminate(_ notification: Notification) {
+        timer?.invalidate()
         audio.stop()
         screen.releaseInput()
     }
