@@ -16,6 +16,7 @@ public struct SCSIDisk: Equatable, Sendable {
     private var senseKey: UInt8 = 0
     private var senseCode: UInt8 = 0
     public let writable: Bool
+    public let desktopTransfer = DesktopTransfer()
     public var blockCount: Int { image.count / 512 }
     public private(set) var commandCount = 0
     public private(set) var bytesRead = 0
@@ -44,6 +45,7 @@ public struct SCSIDisk: Equatable, Sendable {
     }
 
     public static func commandLength(_ opcode: UInt8) -> Int {
+        if (0xC0...0xC2).contains(opcode) { return 10 }
         switch opcode >> 5 {
         case 0: return 6
         case 1, 2: return 10
@@ -61,6 +63,11 @@ public struct SCSIDisk: Equatable, Sendable {
             return failure(5, 0x24)
         }
         if cdb[1] & 0xE0 != 0 && opcode != 0x12 { return failure(5, 0x25) }
+        if (0xC0...0xC2).contains(opcode) {
+            guard writable else { return failure(7, 0x27) }
+            let response = desktopTransfer.execute(cdb)
+            return response.status == 0 ? response : failure(5, 0x24)
+        }
         switch opcode {
         case 0x00, 0x01, 0x1B, 0x1E: // ready, rezero, start/stop, prevent/allow
             return Response()
