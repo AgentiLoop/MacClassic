@@ -168,11 +168,17 @@ public struct Quadra700Bus: M68KBus {
     /// SONIC at $5000A000; its interrupt drives VIA2 PA0 active low.
     public var ethernet = SONIC()
     private var rtc = RTCParameterRAM()
+    private var rtcFrames = 0
+    private var rtcClockHigh = true
 
     public init(rom: [UInt8]) throws {
         guard rom.count == Self.romSize else { throw Quadra700BusError.invalidROMSize(rom.count) }
         self.rom = rom
         ram = [UInt8](repeating: 0, count: Self.ramSize)
+        // Mac OS keeps local time in seconds since January 1, 1904.
+        let now = Date()
+        rtc.seconds = UInt32(truncatingIfNeeded: Int(now.timeIntervalSince1970) + 2_082_844_800
+                             + TimeZone.current.secondsFromGMT(for: now))
         resetDevices()
     }
 
@@ -297,9 +303,18 @@ public struct Quadra700Bus: M68KBus {
 
     /// Called once per emulated frame: VIA1 CA1 receives the 60.15 Hz tick through VIA2 PB7
     /// in MAME; here VIA1 CA1 is pulsed directly and DAFB raises its VBL interrupt.
+    /// The RTC's 1 Hz square wave drives VIA1 CA2 (MAME macquadra700 rtc cko_cb -> write_ca2),
+    /// approximated as 60 frames per second; the seconds counter advances on each falling edge.
     public mutating func frameTick() {
         via1.setLine(.ca1, high: false)
         via1.setLine(.ca1, high: true)
+        rtcFrames += 1
+        if rtcFrames == 30 {
+            rtcFrames = 0
+            rtcClockHigh.toggle()
+            if !rtcClockHigh { rtc.seconds &+= 1 }
+            via1.setLine(.ca2, high: rtcClockHigh)
+        }
         video.verticalBlank()
         updateVideoInterrupt()
     }

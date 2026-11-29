@@ -365,3 +365,45 @@ func quadra700RGBARenderMatchesFrame(pixelControl: UInt32) throws {
     _ = try bus.readLong(at: 0xF980_010C)                // clear cursor
     #expect(!bus.video.interruptRequested)
 }
+
+@Test func quadra700RTCSecondsAdvanceAndPulseCA2() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    let port: UInt32 = 0x5000_0000, direction: UInt32 = 0x5000_0400
+    func seconds(_ bus: inout Quadra700Bus) throws -> UInt32 {
+        var result: UInt32 = 0
+        for index in 0..<4 {
+            try bus.writeByte(7, at: port)
+            try bus.writeByte(7, at: direction)
+            try bus.writeByte(3, at: port)
+            let command = UInt8(0x81 | index << 2)
+            for bit in (0..<8).reversed() {
+                let data = (command >> bit) & 1
+                try bus.writeByte(2 | data, at: port)
+                try bus.writeByte(data, at: port)
+            }
+            try bus.writeByte(6, at: direction)
+            var byte: UInt32 = 0
+            for _ in 0..<8 {
+                try bus.writeByte(2, at: port)
+                try bus.writeByte(0, at: port)
+                byte = byte << 1 | UInt32(try bus.readByte(at: port) & 1)
+            }
+            try bus.writeByte(7, at: port)
+            result |= byte << (index * 8)
+        }
+        return result
+    }
+    let start = try seconds(&bus)
+    #expect(start > 3_800_000_000) // Seeded from the host clock, not left at 1904.
+    for _ in 0..<29 { bus.frameTick() }
+    #expect(try seconds(&bus) == start)
+    #expect(bus.via1.interruptFlags & VIA6522.Interrupt.ca2 == 0)
+    bus.frameTick()
+    #expect(try seconds(&bus) == start + 1)
+    #expect(bus.via1.interruptFlags & VIA6522.Interrupt.ca2 != 0)
+    try bus.writeByte(VIA6522.Interrupt.ca2, at: 0x5000_1A00)
+    #expect(bus.via1.interruptFlags & VIA6522.Interrupt.ca2 == 0)
+    for _ in 0..<60 { bus.frameTick() }
+    #expect(try seconds(&bus) == start + 2)
+    #expect(bus.via1.interruptFlags & VIA6522.Interrupt.ca2 != 0)
+}

@@ -3,7 +3,8 @@
 /// Protocol reference: MAME src/mame/apple/macrtc.cpp (MSB first, falling clock).
 struct RTCParameterRAM {
     private var ram = [UInt8](repeating: 0, count: 256)
-    private var seconds: UInt32 = 0
+    /// Seconds since 1904 (local time). The owning machine seeds and advances it.
+    var seconds: UInt32 = 0
     private var protected = false
     private var pins: UInt8 = 7
     private var shift: UInt8 = 0
