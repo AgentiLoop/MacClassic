@@ -11,10 +11,27 @@ typedef short Err;
 extern int getBus(void), selectDisk(void), sendCommand(void *), readBus(void *);
 extern int completeBus(void *, void *), desktop(void *, void *);
 extern void waitEvent(void *);
+extern int finderAddress(void *, void *), finderEvent(void *, void *);
+extern int finderParameter(void *, void *), finderSend(void *, void *), disposeDesc(void *);
+extern int finderList(void *), finderListItem(void *, void *);
+extern int folderSpec(U32, U32, void *, void *), folderAlias(void *, void *);
+
+__asm__(
+".text\n"
+".global finderList\nfinderList:\n move.l 4(%sp),%a0\n movem.l %d2-%d7/%a2-%a6,-(%sp)\n subq.l #2,%sp\n clr.l -(%sp)\n clr.l -(%sp)\n clr.w -(%sp)\n move.l %a0,-(%sp)\n move.w #0x0706,%d0\n .word 0xA816\n move.w (%sp)+,%d0\n ext.l %d0\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
+".global finderListItem\nfinderListItem:\n move.l 4(%sp),%a0\n move.l 8(%sp),%a1\n movem.l %d2-%d7/%a2-%a6,-(%sp)\n subq.l #2,%sp\n move.l %a0,-(%sp)\n clr.l -(%sp)\n move.l %a1,-(%sp)\n move.w #0x0609,%d0\n .word 0xA816\n move.w (%sp)+,%d0\n ext.l %d0\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
+".global folderAlias\nfolderAlias:\n move.l 4(%sp),%a0\n move.l 8(%sp),%a1\n movem.l %d2-%d7/%a2-%a6,-(%sp)\n subq.l #2,%sp\n move.l %a0,-(%sp)\n move.l %a1,-(%sp)\n moveq #8,%d0\n .word 0xA823\n move.w (%sp)+,%d0\n ext.l %d0\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
+".global folderSpec\nfolderSpec:\n move.l 4(%sp),%d0\n move.l 8(%sp),%d1\n move.l 12(%sp),%a0\n move.l 16(%sp),%a1\n movem.l %d2-%d7/%a2-%a6,-(%sp)\n subq.l #2,%sp\n move.w %d0,-(%sp)\n move.l %d1,-(%sp)\n move.l %a0,-(%sp)\n move.l %a1,-(%sp)\n moveq #1,%d0\n .word 0xAA52\n move.w (%sp)+,%d0\n ext.l %d0\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
+".global finderAddress\nfinderAddress:\n move.l 4(%sp),%a0\n move.l 8(%sp),%a1\n movem.l %d2-%d7/%a2-%a6,-(%sp)\n subq.l #2,%sp\n move.l #0x7369676E,-(%sp)\n move.l %a0,-(%sp)\n move.l #4,-(%sp)\n move.l %a1,-(%sp)\n move.w #0x0825,%d0\n .word 0xA816\n move.w (%sp)+,%d0\n ext.l %d0\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
+".global finderEvent\nfinderEvent:\n move.l 4(%sp),%a0\n move.l 8(%sp),%a1\n movem.l %d2-%d7/%a2-%a6,-(%sp)\n subq.l #2,%sp\n move.l #0x666E6472,-(%sp)\n move.l #0x66757064,-(%sp)\n move.l %a0,-(%sp)\n move.w #-1,-(%sp)\n clr.l -(%sp)\n move.l %a1,-(%sp)\n move.w #0x0B14,%d0\n .word 0xA816\n move.w (%sp)+,%d0\n ext.l %d0\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
+".global finderParameter\nfinderParameter:\n move.l 4(%sp),%a0\n move.l 8(%sp),%a1\n movem.l %d2-%d7/%a2-%a6,-(%sp)\n subq.l #2,%sp\n move.l %a0,-(%sp)\n move.l #0x2D2D2D2D,-(%sp)\n move.l %a1,-(%sp)\n move.w #0x0610,%d0\n .word 0xA816\n move.w (%sp)+,%d0\n ext.l %d0\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
+".global finderSend\nfinderSend:\n move.l 4(%sp),%a0\n move.l 8(%sp),%a1\n movem.l %d2-%d7/%a2-%a6,-(%sp)\n subq.l #2,%sp\n move.l %a0,-(%sp)\n move.l %a1,-(%sp)\n move.l #0x11,-(%sp)\n clr.w -(%sp)\n move.l #-1,-(%sp)\n clr.l -(%sp)\n clr.l -(%sp)\n move.w #0x0D17,%d0\n .word 0xA816\n move.w (%sp)+,%d0\n ext.l %d0\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
+".global disposeDesc\ndisposeDesc:\n move.l 4(%sp),%a0\n movem.l %d2-%d7/%a2-%a6,-(%sp)\n subq.l #2,%sp\n move.l %a0,-(%sp)\n move.w #0x0204,%d0\n .word 0xA816\n move.w (%sp)+,%d0\n ext.l %d0\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
+);
 
 __asm__(
 ".section .text.start,\"ax\"\n"
-".global _start\n_start:\n bsr.w importer\n .word 0xA9F4\n"
+".global _start\n_start:\n lea -256(%sp),%sp\n pea 252(%sp)\n .word 0xA86E\n bsr.w importer\n .word 0xA9F4\n"
 ".text\n"
 ".global getBus\ngetBus:\n subq.l #2,%sp\n move.w #1,-(%sp)\n .word 0xA815\n move.w (%sp)+,%d0\n ext.l %d0\n rts\n"
 ".global selectDisk\nselectDisk:\n subq.l #2,%sp\n clr.w -(%sp)\n move.w #2,-(%sp)\n .word 0xA815\n move.w (%sp)+,%d0\n ext.l %d0\n rts\n"
@@ -78,6 +95,21 @@ static void setup(U8 *pb, U8 *name, U16 volume, U32 directory) {
     zero(pb,80); putLong(pb+18,(U32)name); putWord(pb+22,volume); putLong(pb+48,directory);
 }
 
+static Err refreshDirectory(U16 volume, U32 directory) {
+    U8 pb[108], name[64];
+    zero(pb,sizeof(pb)); zero(name,sizeof(name));
+    setup(pb,name,volume,directory); putWord(pb+28,0xFFFF);
+    register void *a0 __asm__("a0") = pb;
+    register long d0 __asm__("d0") = 9;
+    __asm__ volatile(".word 0xA260" : "+d"(d0), "+a"(a0) : : "d1", "a1", "cc", "memory");
+    if ((Err)d0) return (Err)d0;
+    putLong(pb+76,longAt(pb+76)+1);
+    name[0]=0; putLong(pb+48,directory);
+    a0=pb; d0=10;
+    __asm__ volatile(".word 0xA260" : "+d"(d0), "+a"(a0) : : "d1", "a1", "cc", "memory");
+    return (Err)d0;
+}
+
 static Err importItems(U32 count, U16 volume, U32 directory) {
     U8 record[280], pb[80], name[256], buffer[4096];
     U32 offset=0;
@@ -118,8 +150,30 @@ static Err importItems(U32 count, U16 volume, U32 directory) {
         e=fileCall(8,pb);
         if (e) return e;
     }
+    /* The copy succeeds or fails on the flush alone; refreshing the Finder is best effort. */
+    refreshDirectory(volume,directory);
     setup(pb,(void*)0,volume,0);
-    return fileCall(6,pb);
+    Err e=fileCall(6,pb);
+    if (e) return e;
+    /* Ask the running Finder to rescan the Desktop after the files are closed. */
+    U8 spec[70], emptyName[1]={0}, address[8], event[8], reply[8], alias[8], list[8];
+    U32 signature=0x4D414353; /* MACS */
+    zero(spec,70); zero(address,8); zero(event,8); zero(reply,8); zero(alias,8); zero(list,8);
+    putLong(alias,0x616C6973);
+    e=folderSpec(volume,directory,emptyName,spec);
+    if (!e) e=folderAlias(spec,alias+4);
+    if (!e) e=finderList(list);
+    if (!e) e=finderListItem(list,alias);
+    if (!e) e=finderAddress(&signature,address);
+    if (!e) e=finderEvent(address,event);
+    if (!e) e=finderParameter(event,list);
+    if (!e) e=finderSend(event,reply);
+    if (longAt(list+4)) disposeDesc(list);
+    if (longAt(alias+4)) disposeDesc(alias);
+    if (longAt(reply+4)) disposeDesc(reply);
+    if (longAt(event+4)) disposeDesc(event);
+    if (longAt(address+4)) disposeDesc(address);
+    return 0;
 }
 
 void importer(void) {

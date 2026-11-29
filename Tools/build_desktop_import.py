@@ -35,12 +35,12 @@ def build():
     app.rsrc = make_file([
         Resource(b"CODE", 0, data=code0),
         Resource(b"CODE", 1, data=code1),
-        Resource(b"SIZE", -1, data=struct.pack(">HII", 0x1480, 131072, 65536)),
+        Resource(b"SIZE", -1, data=struct.pack(">HII", 0x14C0, 131072, 65536)),
     ])
     return app
 
 
-def install(source, output):
+def install(source, output, replace=False):
     if output.exists():
         raise FileExistsError(output)
     original = source.read_bytes()
@@ -67,8 +67,8 @@ def install(source, output):
     if "Startup Items" not in system:
         system["Startup Items"] = machfs.Folder()
     startup = system["Startup Items"]
-    if "Desktop Import" in startup:
-        raise FileExistsError("Desktop Import already installed")
+    if "Desktop Import" in startup and not replace:
+        raise FileExistsError("Desktop Import already installed; use --replace-helper for a new upgraded copy")
     app = build()
     startup["Desktop Import"] = app
     result = volume.write(size=length, bootable=True, desktopdb=False)
@@ -90,5 +90,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=pathlib.Path)
     parser.add_argument("output", type=pathlib.Path)
+    parser.add_argument("--replace-helper", action="store_true",
+                        help="replace Desktop Import in the new output image; source remains untouched")
     args = parser.parse_args()
-    install(args.source, args.output)
+    install(args.source, args.output, replace=args.replace_helper)
