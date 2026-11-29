@@ -77,6 +77,16 @@ returns; this does not certify guest boot success (`Sources/Classic/main.swift`)
 - **Floppy:** idle SWIM register state and motor shutdown delay, without attached
   drives or disk transfers (`Sources/MacClassicCore/SWIM.swift:1–25,68–104`).
 
+### Quadra 700 colour-mode compatibility
+
+At 1024×768, Calculator has user-reported drawing corruption in **millions of
+colours**. The same comparison renders correctly in **256 colours** and
+**thousands of colours**. For now, use `--thousands` when launching with
+`--machine quadra700 --resolution 1024x768`, or select 256 colours in the guest.
+This is a Calculator-specific observation, not a compatibility guarantee for
+other applications. The cause of the millions-mode corruption is not yet
+isolated; it is an open issue, not an established permanent limitation.
+
 ### Writable boot disks
 
 Make a separate working copy once; reuse that copy on later launches:
