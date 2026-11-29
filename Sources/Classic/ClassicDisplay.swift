@@ -139,6 +139,7 @@ private final class ScreenView: MetalScreenView {
 
     func refresh(_ bus: MacintoshBus) {
         present(bus.packedFramebuffer())
+        collectTransferStatus()
     }
 }
 
@@ -172,6 +173,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
         appMenu.addItem(withTitle: "Quit MacClassic", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         app.mainMenu = menu
+        screen.desktopTransfer = machine.bus.scsi.disk?.desktopTransfer
         window.title = "MacClassic — keyboard and mouse enabled"
         screen.onKey = { [weak self] code, down in self?.machine.bus.adb.key(code, down: down) }
         screen.onMouse = { [weak self] dx, dy, down in self?.machine.bus.adb.mouse(dx: dx, dy: dy, down: down) }
