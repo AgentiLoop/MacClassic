@@ -249,6 +249,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(item)
         app.mainMenu = menu
         let emulator = emulator
+        imageView.desktopTransfer = emulator.machine.bus.scsi.targets[0]?.desktopTransfer
         imageView.onKey = { code, down in emulator.send(.key(code, down)) }
         imageView.onMouse = { dx, dy, down in emulator.send(.mouse(dx, dy, down)) }
         imageView.onRelease = { emulator.send(.release) }
@@ -274,6 +275,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func tick() {
         let output = emulator.collect()
+        imageView.collectTransferStatus()
         for chunk in output.audio { audio.enqueue(chunk) }
         if let video = output.video { refresh(video) }
         if let reason = output.reason { return finish(reason) }
