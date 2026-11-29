@@ -149,6 +149,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private let limit: UInt64
     private let snapshot: String?
     private var timer: Timer?
+    private var checkingQuit = false
     private let screen = ScreenView()
     private let audio = ClassicAudio()
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1024, height: 684),
@@ -207,6 +208,7 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     @objc private func tick() {
+        guard !checkingQuit else { return }
         let end = machine.elapsedClocks + UInt64(MacintoshClassic.clocksPerFrame)
         do {
             while machine.elapsedClocks < end && machine.executedInstructions < limit {
@@ -252,6 +254,9 @@ final class ClassicDisplay: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     private func prepareToQuit() -> Bool {
+        guard !checkingQuit else { return false }
+        checkingQuit = true
+        defer { checkingQuit = false }
         screen.releaseInput()
         var force = false
         if machine.bus.scsi.disk?.canEject == false {
