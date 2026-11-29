@@ -16,6 +16,43 @@ class MetalScreenView: NSView, MTKViewDelegate {
     private var fallbackImage: CGImage?
     private var pending = false
     var guestSize = NSSize(width: 512, height: 342)
+    var desktopTransfer: DesktopTransfer? {
+        didSet { registerForDraggedTypes([.fileURL]) }
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard sender.draggingSourceOperationMask.contains(.copy), desktopTransfer?.ready == true,
+              sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return [] }
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        draggingEntered(sender) == .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let desktopTransfer,
+              let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              !urls.isEmpty else { return false }
+        do {
+            try desktopTransfer.enqueue(urls)
+            return true // Accepted into the inbox, not yet acknowledged by the guest.
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Desktop import could not start"
+            alert.informativeText = error.localizedDescription
+            if let window { alert.beginSheetModal(for: window) }
+            return false
+        }
+    }
+
+    func collectTransferStatus() {
+        guard let message = desktopTransfer?.takeMessage() else { return }
+        print(message)
+        window?.subtitle = message
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
