@@ -120,6 +120,7 @@ private final class QuadraEmulator: @unchecked Sendable {
     private let limit: UInt64?
     private let lock = NSLock()
     private var running = true
+    private let worker = DispatchGroup()
     private var inputs: [Input] = []
     private var audioChunks: [[Float]] = []
     private var video: PackedFramebuffer?
@@ -134,13 +135,21 @@ private final class QuadraEmulator: @unchecked Sendable {
     }
 
     func start() {
-        let thread = Thread { [self] in run() }
+        lock.withLock { running = true; finishReason = nil }
+        worker.enter()
+        let thread = Thread { [self] in
+            defer { worker.leave() }
+            run()
+        }
         thread.qualityOfService = .userInteractive
         thread.name = "Quadra 700 emulation"
         thread.start()
     }
 
-    func stop() { lock.withLock { running = false } }
+    func stopAndWait() -> Bool {
+        lock.withLock { running = false }
+        return worker.wait(timeout: .now() + 5) == .success
+    }
     func send(_ input: Input) { lock.withLock { inputs.append(input) } }
 
     /// Everything produced since the last call; `reason` is non-nil once execution stopped.
@@ -191,6 +200,16 @@ private final class QuadraEmulator: @unchecked Sendable {
                 let count = min(20_000, target - machine.executedInstructions, untilAudio,
                                 (limit ?? .max) - machine.executedInstructions)
                 try machine.run(instructions: Int(count))
+                if machine.cpu.isStopped && machine.cpu.statusRegister & 0x0700 == 0x0700 {
+                    let disks = machine.bus.scsi.targets.compactMap { $0 }
+                    if disks.allSatisfy({ $0.canEject }) {
+                        for disk in disks { try disk.eject() }
+                        reason = "CPU stopped; disk images closed"
+                    } else {
+                        reason = "CPU stopped; disk unmount not verified"
+                    }
+                    break
+                }
                 let frameEnd = machine.executedInstructions % Quadra700.instructionsPerFrame == 0
                 let audio = frameEnd ? machine.bus.easc.drainSpeakerAudio() : []
                 // Capture pixels, palette and mode together at the guest frame boundary.
@@ -231,6 +250,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
     private var nextTitle = 0.0
+    private var checkingQuit = false
 
     init(machine: Quadra700, limit: Int, snapshot: String?) {
         emulator = QuadraEmulator(machine: machine, limit: limit == 0 ? nil : UInt64(limit))
@@ -274,6 +294,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func tick() {
+        guard !checkingQuit else { return }
         let output = emulator.collect()
         imageView.collectTransferStatus()
         for chunk in output.audio { audio.enqueue(chunk) }
@@ -315,9 +336,57 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) { imageView.releaseInput() }
     func windowWillClose(_ notification: Notification) { imageView.releaseInput() }
     func applicationWillResignActive(_ notification: Notification) { imageView.releaseInput() }
+    private func prepareToQuit() -> Bool {
+        guard !checkingQuit else { return false }
+        checkingQuit = true
+        defer { checkingQuit = false }
+        imageView.releaseInput()
+        let wasRunning = timer != nil && emulator.collect().reason == nil
+        guard emulator.stopAndWait() else {
+            let alert = NSAlert()
+            alert.messageText = "Waiting for disk I/O to finish"
+            alert.informativeText = "The emulator has not stopped yet. The image remains open; try quitting again once I/O completes."
+            alert.runModal()
+            return false
+        }
+        let disks = emulator.machine.bus.scsi.targets.compactMap { $0 }
+        var force = false
+        if !disks.allSatisfy({ $0.canEject }) {
+            let alert = NSAlert()
+            alert.messageText = "Shut down the emulated Mac first"
+            alert.informativeText = "A writable disk is still mounted, dirty, or its unmount state cannot be verified. Choose Shut Down inside the guest, then quit. Quitting anyway can lose data or corrupt the disk."
+            alert.addButton(withTitle: "Return to Mac")
+            alert.addButton(withTitle: "Quit Anyway (Unsafe)")
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                if wasRunning { emulator.start() }
+                return false
+            }
+            force = true
+        }
+        do {
+            for disk in disks { try disk.eject(force: force) }
+            timer?.invalidate()
+            timer = nil
+            return true
+        } catch {
+            // Do not resume after a partially successful multi-disk close.
+            let alert = NSAlert()
+            alert.messageText = "Unable to close disk image"
+            alert.informativeText = "The emulator remains stopped. \(error)"
+            alert.runModal()
+            return false
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        prepareToQuit() ? .terminateNow : .terminateCancel
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { prepareToQuit() }
+
     func applicationWillTerminate(_ notification: Notification) {
         imageView.releaseInput()
-        emulator.stop()
+        timer?.invalidate()
         audio.stop()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
