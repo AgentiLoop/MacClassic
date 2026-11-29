@@ -3,8 +3,7 @@ import MacClassicCore
 
 /// Scales the guest frame with nearest-neighbour sampling so 1-bit pixels stay sharp.
 @MainActor
-private final class PixelView: NSView {
-    var image: CGImage? { didSet { needsDisplay = true } }
+private final class PixelView: MetalScreenView {
     var onKey: ((UInt8, Bool) -> Void)?
     var onMouse: ((Int, Int, Bool) -> Void)?
     var onRelease: (() -> Void)?
@@ -64,8 +63,8 @@ private final class PixelView: NSView {
     }
 
     private func moveMouse(_ event: NSEvent) {
-        guard captured, let image, bounds.width > 0, bounds.height > 0 else { return }
-        let scale = min(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
+        guard captured, bounds.width > 0, bounds.height > 0 else { return }
+        let scale = min(bounds.width / guestSize.width, bounds.height / guestSize.height)
         remainder.x += event.deltaX / scale
         remainder.y += event.deltaY / scale
         let dx = Int(remainder.x), dy = Int(remainder.y)
@@ -108,17 +107,6 @@ private final class PixelView: NSView {
         onRelease?()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.setFill()
-        bounds.fill()
-        guard let image, let context = NSGraphicsContext.current?.cgContext else { return }
-        context.interpolationQuality = .none
-        context.setShouldAntialias(false)
-        let scale = min(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
-        let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
-        context.draw(image, in: CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
-                                       width: size.width, height: size.height))
-    }
 }
 
 /// Runs a Quadra 700 on its own thread at the emulated rate, so that drawing, AppKit
@@ -134,7 +122,7 @@ private final class QuadraEmulator: @unchecked Sendable {
     private var running = true
     private var inputs: [Input] = []
     private var audioChunks: [[Float]] = []
-    private var video: DAFB?
+    private var video: PackedFramebuffer?
     private var status = (instructions: UInt64(0), pc: UInt32(0))
     /// Set by the emulation thread when it stops; `machine` is then safe to read.
     private var finishReason: String?
@@ -156,7 +144,7 @@ private final class QuadraEmulator: @unchecked Sendable {
     func send(_ input: Input) { lock.withLock { inputs.append(input) } }
 
     /// Everything produced since the last call; `reason` is non-nil once execution stopped.
-    func collect() -> (audio: [[Float]], video: DAFB?, instructions: UInt64, pc: UInt32, reason: String?) {
+    func collect() -> (audio: [[Float]], video: PackedFramebuffer?, instructions: UInt64, pc: UInt32, reason: String?) {
         lock.withLock {
             defer { audioChunks.removeAll(keepingCapacity: true); video = nil }
             return (audioChunks, video, status.instructions, status.pc, finishReason)
@@ -167,7 +155,6 @@ private final class QuadraEmulator: @unchecked Sendable {
         let rate = Double(Quadra700.instructionsPerFrame) * 60
         var clockOrigin = ProcessInfo.processInfo.systemUptime
         var instructionOrigin = machine.executedInstructions
-        var nextVideo = 0.0
         var reason = "stopped"
         do {
             while true {
@@ -206,12 +193,13 @@ private final class QuadraEmulator: @unchecked Sendable {
                 try machine.run(instructions: Int(count))
                 let frameEnd = machine.executedInstructions % Quadra700.instructionsPerFrame == 0
                 let audio = frameEnd ? machine.bus.easc.drainSpeakerAudio() : []
-                let publishVideo = now >= nextVideo
-                if publishVideo { nextVideo = now + 1.0 / 60 }
+                // Capture pixels, palette and mode together at the guest frame boundary.
+                // Copy only the scanout range, never retain the machine's entire COW VRAM.
+                let frame = frameEnd ? PackedFramebuffer(machine.bus.video) : nil
                 lock.withLock {
                     // Bounded if the main thread stalls; ClassicAudio drops excess anyway.
                     if !audio.isEmpty && audioChunks.count < 16 { audioChunks.append(audio) }
-                    if publishVideo { video = machine.bus.video } // copy-on-write snapshot
+                    if let frame { video = frame }
                     status = (machine.executedInstructions, machine.cpu.programCounter)
                 }
             }
@@ -221,7 +209,7 @@ private final class QuadraEmulator: @unchecked Sendable {
         let audio = machine.bus.easc.drainSpeakerAudio()
         lock.withLock {
             if !audio.isEmpty { audioChunks.append(audio) }
-            video = machine.bus.video
+            video = PackedFramebuffer(machine.bus.video)
             status = (machine.executedInstructions, machine.cpu.programCounter)
             finishReason = reason
         }
@@ -243,12 +231,6 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
     private var nextTitle = 0.0
-    private var pixels: [UInt8] = []
-    private var displayedBytes = Data()
-    private var displayedWidth = 0
-    private var displayedHeight = 0
-    private var displayedRowBytes = 0
-    private var displayedDirect = false
 
     init(machine: Quadra700, limit: Int, snapshot: String?) {
         emulator = QuadraEmulator(machine: machine, limit: limit == 0 ? nil : UInt64(limit))
@@ -302,43 +284,13 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func refresh(_ video: DAFB) {
-        let width = min(video.width, 2048), height = min(video.height, 2048)
-        guard video.displayEnabled, width > 0, height > 0 else { return }
-        let start = Int(video.base), row = video.rowBytes
-        let direct = video.bitsPerPixel == 32 && row >= width * 4
-            && start + (height - 1) * row + width * 4 <= video.vramCapacity
-        let data: Data
-        let imageRow: Int
-        if direct {
-            // Guest millions pixels are already xRGB: copy the raster without decoding.
-            data = video.vram.withUnsafeBytes {
-                Data(bytes: $0.baseAddress!.advanced(by: start), count: (height - 1) * row + width * 4)
-            }
-            imageRow = row
-        } else {
-            _ = video.renderRGBA(into: &pixels)
-            data = Data(pixels)
-            imageRow = width * 4
-        }
-        guard data != displayedBytes || width != displayedWidth || height != displayedHeight
-            || imageRow != displayedRowBytes || direct != displayedDirect else { return }
-        let provider = CGDataProvider(data: data as CFData)!
-        guard let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                  bytesPerRow: imageRow, space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGBitmapInfo(rawValue: direct ? CGImageAlphaInfo.noneSkipFirst.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue),
-                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return }
-        displayedBytes = data
-        displayedWidth = width
-        displayedHeight = height
-        displayedRowBytes = imageRow
-        displayedDirect = direct
-        let size = NSSize(width: width, height: height)
-        if window.contentAspectRatio != size {
+    private func refresh(_ frame: PackedFramebuffer) {
+        let size = NSSize(width: frame.width, height: frame.height)
+        if frame.width > 0 && frame.height > 0 && window.contentAspectRatio != size {
             window.contentAspectRatio = size
             window.setContentSize(size)
         }
-        imageView.image = image
+        imageView.present(frame)
     }
 
     /// Called once the emulation thread has stopped, so `emulator.machine` is no longer mutated.
