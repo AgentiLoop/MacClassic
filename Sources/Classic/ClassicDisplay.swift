@@ -18,9 +18,7 @@ func saveScreen(_ bus: MacintoshBus, to path: String) throws {
 }
 
 @MainActor
-private final class ScreenView: NSView {
-    var image: NSImage?
-    private var guestSize = NSSize(width: 512, height: 342)
+private final class ScreenView: MetalScreenView {
     var onKey: ((UInt8, Bool) -> Void)?
     var onMouse: ((Int, Int, Bool) -> Void)?
     var onRelease: (() -> Void)?
@@ -29,7 +27,6 @@ private final class ScreenView: NSView {
     private var mouseDown = false
     private var remainder = NSPoint.zero
     private var modifiers: NSEvent.ModifierFlags = []
-    override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -101,8 +98,9 @@ private final class ScreenView: NSView {
 
     private func moveMouse(_ event: NSEvent) {
         guard !inputReleased, bounds.width > 0, bounds.height > 0 else { return }
-        remainder.x += event.deltaX * guestSize.width / bounds.width
-        remainder.y += event.deltaY * guestSize.height / bounds.height
+        let scale = min(bounds.width / guestSize.width, bounds.height / guestSize.height)
+        remainder.x += event.deltaX / scale
+        remainder.y += event.deltaY / scale
         let dx = Int(remainder.x), dy = Int(remainder.y)
         remainder.x -= CGFloat(dx)
         remainder.y -= CGFloat(dy)
@@ -139,18 +137,8 @@ private final class ScreenView: NSView {
         onRelease?()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.setFill()
-        bounds.fill()
-        NSGraphicsContext.current?.imageInterpolation = .none
-        image?.draw(in: bounds, from: .zero, operation: .copy, fraction: 1,
-                    respectFlipped: true, hints: nil)
-    }
-
     func refresh(_ bus: MacintoshBus) {
-        guestSize = NSSize(width: bus.displayWidth, height: bus.displayHeight)
-        image = NSImage(cgImage: screenImage(bus), size: guestSize)
-        needsDisplay = true
+        present(bus.packedFramebuffer())
     }
 }
 
