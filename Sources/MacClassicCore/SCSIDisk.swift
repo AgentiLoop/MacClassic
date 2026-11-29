@@ -3,7 +3,9 @@ import Darwin
 
 /// 512-byte-sector SCSI target. Read-only unless explicitly enabled.
 public struct SCSIDisk: Equatable, Sendable {
-    public enum ImageError: Error, Equatable { case invalidSize(Int), notRegularFile, imageInUse }
+    public enum ImageError: Error, Equatable {
+        case invalidSize(Int), notRegularFile, imageInUse, guestVolumeMounted, imageClosed
+    }
     public struct Response: Equatable, Sendable {
         public var data: [UInt8] = []
         public var status: UInt8 = 0
@@ -22,6 +24,48 @@ public struct SCSIDisk: Equatable, Sendable {
     public private(set) var bytesRead = 0
     public private(set) var bytesWritten = 0
     public private(set) var lastCommand: [UInt8] = []
+
+    public var isEjected: Bool { backing?.isClosed ?? false }
+
+    /// Checks guest unmount flags, not filesystem integrity. Never set these flags
+    /// on the guest's behalf: only its File Manager can flush its cached metadata.
+    public var canEject: Bool {
+        if isEjected || !writable { return true }
+        guard pendingWrite == nil else { return false }
+        func word(_ at: Int) -> Int { Int(image[at]) << 8 | Int(image[at + 1]) }
+        func long(_ at: Int) -> Int { word(at) << 16 | word(at + 2) }
+        func clean(_ start: Int, _ length: Int) -> Bool {
+            guard start >= 0, length >= 1536, length <= image.count,
+                  start <= image.count - length else { return false }
+            let mdb = start + 1024
+            // Apple hfs/core/hfs_format.h: unmounted bit 8, inconsistent bits 11/14.
+            return word(mdb) == 0x4244 && word(mdb + 124) != 0x482B
+                && word(mdb + 10) & 0x4900 == 0x0100
+        }
+        if image.count >= 1536, word(1024) == 0x4244 { return clean(0, image.count) }
+        guard image.count >= 1024, word(0) == 0x4552, word(2) == 512,
+              word(512) == 0x504D else { return false }
+        let count = long(516)
+        guard count > 0, count < image.count / 512 else { return false }
+        var volumes = 0
+        for entry in 1...count {
+            let at = entry * 512
+            guard word(at) == 0x504D else { return false }
+            let type = image[(at + 48)..<(at + 80)].prefix { $0 != 0 }
+            if type.elementsEqual("Apple_HFS".utf8) {
+                volumes += 1
+                guard clean(long(at + 8) * 512, long(at + 12) * 512) else { return false }
+            }
+        }
+        return volumes > 0
+    }
+
+    /// Call on the current disk value after stopping guest execution. All value
+    /// copies share this closure. Force does not alter guest filesystem flags.
+    public func eject(force: Bool = false) throws {
+        guard force || canEject else { throw ImageError.guestVolumeMounted }
+        try backing?.close()
+    }
 
     public init(image: [UInt8], writable: Bool = false) throws {
         guard !image.isEmpty, image.count % 512 == 0,
@@ -56,6 +100,7 @@ public struct SCSIDisk: Equatable, Sendable {
     }
 
     public mutating func execute(_ cdb: [UInt8]) -> Response {
+        guard !isEjected else { return failure(2, 0x3A) }
         pendingWrite = nil
         commandCount += 1
         lastCommand = cdb
@@ -153,6 +198,18 @@ public struct SCSIDisk: Equatable, Sendable {
 private final class DiskFile: @unchecked Sendable, Equatable {
     private let handle: FileHandle
     private let lock = NSLock()
+    private var closed = false
+
+    var isClosed: Bool { lock.withLock { closed } }
+
+    func close() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed else { return }
+        try handle.synchronize()
+        try handle.close()
+        closed = true
+    }
 
     static func == (lhs: DiskFile, rhs: DiskFile) -> Bool { lhs === rhs }
 
@@ -183,6 +240,7 @@ private final class DiskFile: @unchecked Sendable, Equatable {
     func write(_ bytes: [UInt8], at offset: Int) throws {
         lock.lock()
         defer { lock.unlock() }
+        guard !closed else { throw SCSIDisk.ImageError.imageClosed }
         try handle.seek(toOffset: UInt64(offset))
         try handle.write(contentsOf: Data(bytes))
         try handle.synchronize()
