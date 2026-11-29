@@ -112,6 +112,68 @@ working image inconsistent; keep the original and backups. The bounded reopen
 check below encountered Mac OS's improper-shutdown warning after an instruction
 limit. No clean guest-shutdown acceptance test was performed.
 
+### Host-to-guest Desktop copies
+
+Both display windows accept copy-only file/folder drops after the **Desktop Import**
+background helper starts inside System 7. The helper creates real files on the guest
+Desktop through the guest File Manager; the host does not edit a mounted HFS volume.
+The shared window handler reports queued/completed/failed transfers in its subtitle
+(`Sources/Classic/MetalScreenView.swift:19–55`; `Tools/DesktopImport.c:81–139`).
+
+**One-time setup:** shut down the guest and close the emulator. Install into a new
+image, keeping the source as a backup. The installer rebuilds the HFS partition;
+use a disposable copy first, not your only copy of a customized system. It retains
+the partition map/driver and verifies ordinary files' forks and type/creator after
+rebuilding (`Tools/build_desktop_import.py:43–86`). Requires `m68k-elf-gcc`, its
+binutils, and Python `machfs`/`macresources`:
+
+```sh
+brew install m68k-elf-gcc
+python3 -m venv /tmp/macclassic-import-venv
+/tmp/macclassic-import-venv/bin/pip install machfs
+/tmp/macclassic-import-venv/bin/python Tools/build_desktop_import.py IMG/macos755-classic-v3-scsi.img IMG/classic-desktop-import.img
+swift run -c release Classic 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 --writable-disk IMG/classic-desktop-import.img --display
+```
+
+For Quadra, repeat installation with a known-bootable **Quadra** source image and a
+separate new output, then launch that output with `--machine quadra700`, the Quadra
+ROM, `--writable-disk`, and `--display`. The installer does not repair an invalid
+boot driver. Do not share a writable image between running emulators. The helper is
+installed in `System Folder:Startup Items`; dismiss any startup warning and wait
+for startup applications to launch before dropping files. Press Escape to release
+captured host input. Existing working images are not automatically upgraded.
+
+Limits and behavior (`Sources/MacClassicCore/DesktopTransfer.swift:7–109`;
+`Tools/DesktopImport.c:81–139`):
+
+- Copies regular files, nested folders, data/resource forks and file type/creator.
+  Host originals are not moved. Other extended attributes, permissions, dates and
+  Finder flags are not transferred; archives such as MacBinary are not unpacked.
+- One pending drop, at most 64 MiB including framing and 4,096 files/folders.
+- Mac Roman names of at most 31 bytes; relative paths at most 254 bytes.
+  Colons in names and symbolic links are rejected.
+- Existing guest names are not overwritten or merged. An error can leave a partial
+  copy; remove or rename it in the guest before retrying. Success is reported after
+  closing files and flushing the guest volume. Still shut down inside Mac OS before
+  quitting the emulator.
+
+Verification: real-ROM headless tests passed on Classic and Quadra using disposable
+System 7.5.5 images. Each imported a standalone file, a folder containing a 10,000-byte
+file with a 9,000-byte resource payload, an empty file and an empty subfolder. A second
+copy rejected an existing name with error -48. Reopening each disk with `machfs`
+verified data/resource payloads, TEXT/ttxt metadata, hierarchy and the unchanged
+collision target. This is disk-reopen verification, not a clean-shutdown/reboot test.
+The release suite passed 134 tests with the local Classic ROM enabled. Manual
+Finder-to-window dragging and immediate visual Desktop refresh remain unverified.
+The opt-in guest regression requires a **fresh disposable image on every run**:
+
+```sh
+MACCLASSIC_IMPORT_TEST_DISK=/absolute/path/to/fresh-import-image.img \
+MACCLASSIC_IMPORT_TEST_ROM=/absolute/path/to/classic.rom \
+swift test -c release --filter guestDesktopImporterRoundTrip
+# For Quadra, also set MACCLASSIC_IMPORT_TEST_QUADRA=1 and use its ROM/image.
+```
+
 ### RTC/PRAM
 
 There are 256 session-local parameter bytes with legacy/extended serial addressing
