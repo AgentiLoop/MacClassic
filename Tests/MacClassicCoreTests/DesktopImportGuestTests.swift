@@ -1,0 +1,84 @@
+import Foundation
+import Darwin
+import Testing
+@testable import MacClassicCore
+
+/// Opt-in: use a fresh disposable image prepared by Tools/build_desktop_import.py.
+/// This test writes the supplied image; never point it at a user's working disk.
+@Test func guestDesktopImporterRoundTrip() throws {
+    let env = ProcessInfo.processInfo.environment
+    guard let diskPath = env["MACCLASSIC_IMPORT_TEST_DISK"],
+          let romPath = env["MACCLASSIC_IMPORT_TEST_ROM"] else { return }
+    let quadra = env["MACCLASSIC_IMPORT_TEST_QUADRA"] == "1"
+    let rom = try Array(Data(contentsOf: URL(fileURLWithPath: romPath)))
+    let host = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: host.appendingPathComponent("Import Test/Empty"), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: host) }
+    let file = host.appendingPathComponent("Import Test/Hello")
+    let data = Data((0..<10000).map { UInt8(truncatingIfNeeded: $0) })
+    // A valid resource fork with one TEST/128 resource spanning multiple chunks.
+    let header: [UInt8] = [0, 0, 1, 0, 0, 0, 36, 44, 0, 0, 35, 44, 0, 0, 0, 50]
+    let map = header + [0, 0, 0, 0, 0, 0, 0, 0, 0, 28, 0, 50,
+                        0, 0, 84, 69, 83, 84, 0, 0, 0, 10,
+                        0, 128, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0]
+    let resource = Data(header + [UInt8](repeating: 0, count: 240) + [0, 0, 35, 40]
+                        + (0..<9000).map { UInt8(truncatingIfNeeded: $0 * 3) } + map)
+    try data.write(to: file)
+    try resource.write(to: URL(fileURLWithPath: file.path + "/..namedfork/rsrc"))
+    let finder = Array("TEXTttxt".utf8) + [UInt8](repeating: 0, count: 24)
+    let result = file.path.withCString { path in
+        finder.withUnsafeBytes { setxattr(path, "com.apple.FinderInfo", $0.baseAddress, 32, 0, 0) }
+    }
+    #expect(result == 0)
+    let standalone = host.appendingPathComponent("Standalone")
+    try Data("Host to guest copy\r".utf8).write(to: standalone)
+    try Data().write(to: host.appendingPathComponent("Import Test/Zero"))
+    var classic: MacintoshClassic? = quadra ? nil : try MacintoshClassic(rom: rom)
+    var q700: Quadra700? = quadra ? try Quadra700(rom: rom) : nil
+    if quadra {
+        q700!.bus.scsi.attach(try SCSIDisk(writableImageAt: URL(fileURLWithPath: diskPath)), id: 0)
+    } else {
+        try classic!.bus.scsi.attachWritableDisk(at: URL(fileURLWithPath: diskPath))
+    }
+    let inbox = quadra ? q700!.bus.scsi.targets[0]!.desktopTransfer : classic!.bus.scsi.disk!.desktopTransfer
+    var queued = false, copied = false, collisionQueued = false, collisionRejected = false
+    for instruction in 0..<350_000_000 {
+        if quadra { try q700!.step() } else { try classic!.step() }
+        // Prepared images can retain the guest's improper-shutdown warning.
+        if instruction == 140_000_000 {
+            if quadra { q700!.bus.adb.key(0x24, down: true) } else { classic!.bus.adb.key(0x24, down: true) }
+        }
+        if instruction == 141_000_000 {
+            if quadra { q700!.bus.adb.key(0x24, down: false) } else { classic!.bus.adb.key(0x24, down: false) }
+        }
+        if instruction % 100_000 == 0 {
+            if !queued && inbox.ready {
+                print("Guest importer ready at \(instruction) instructions")
+                try inbox.enqueue([host.appendingPathComponent("Import Test"), standalone])
+                queued = true
+            } else if copied && !collisionQueued && inbox.ready {
+                try Data("Must not replace guest file".utf8).write(to: standalone)
+                try inbox.enqueue([standalone])
+                collisionQueued = true
+            }
+            if let message = inbox.takeMessage() {
+                print(message)
+                if message.hasPrefix("Copied") {
+                    #expect(!collisionQueued, "Existing guest file was overwritten")
+                    copied = true
+                }
+                if message.hasPrefix("Guest import failed") {
+                    if collisionQueued && message.contains("error -48") { collisionRejected = true }
+                    else { Issue.record(Comment(rawValue: message)) }
+                    break
+                }
+            }
+        }
+    }
+    #expect(queued, "Guest helper did not poll")
+    #expect(copied, "Guest did not acknowledge successful Desktop copy")
+    #expect(collisionRejected, "Guest did not reject the duplicate filename")
+    #expect(try Data(contentsOf: file) == data)
+    #expect(try Data(contentsOf: URL(fileURLWithPath: file.path + "/..namedfork/rsrc")) == resource)
+    print("Final PC: \(String(quadra ? q700!.cpu.programCounter : classic!.cpu.programCounter, radix: 16))")
+}
