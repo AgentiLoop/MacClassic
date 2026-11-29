@@ -1,6 +1,8 @@
 import Foundation
 import Darwin
 import Testing
+import CoreImage
+import Vision
 @testable import MacClassicCore
 
 /// Opt-in: use a fresh disposable image prepared by Tools/build_desktop_import.py.
@@ -42,13 +44,14 @@ import Testing
     }
     let inbox = quadra ? q700!.bus.scsi.targets[0]!.desktopTransfer : classic!.bus.scsi.disk!.desktopTransfer
     var queued = false, copied = false, collisionQueued = false, collisionRejected = false
-    for instruction in 0..<350_000_000 {
+    for instruction in 0..<700_000_000 {
         if quadra { try q700!.step() } else { try classic!.step() }
-        // Prepared images can retain the guest's improper-shutdown warning.
-        if instruction == 140_000_000 {
+        // Prepared images can retain the guest's improper-shutdown warning. Its timing
+        // depends on the guest clock, so press Return periodically until the helper polls.
+        if !queued && instruction % 20_000_000 == 10_000_000 {
             if quadra { q700!.bus.adb.key(0x24, down: true) } else { classic!.bus.adb.key(0x24, down: true) }
         }
-        if instruction == 141_000_000 {
+        if instruction % 20_000_000 == 11_000_000 {
             if quadra { q700!.bus.adb.key(0x24, down: false) } else { classic!.bus.adb.key(0x24, down: false) }
         }
         if instruction % 100_000 == 0 {
@@ -74,6 +77,26 @@ import Testing
                 }
             }
         }
+    }
+    if quadra && copied {
+        // Let Finder notice the changed dates or the update event without rebooting:
+        // 30 guest seconds at 60 frames of 200,000 instructions.
+        try q700!.run(instructions: 360_000_000)
+        var rgba: [UInt8] = []
+        let size = q700!.bus.video.renderRGBA(into: &rgba)
+        // Chicago 12 labels are misread at native size ("Import i"); enlarge before OCR.
+        let image = CIImage(bitmapData: Data(rgba), bytesPerRow: size.width * 4,
+                            size: CGSize(width: size.width, height: size.height),
+                            format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            .transformed(by: CGAffineTransform(scaleX: 3, y: 3))
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(ciImage: image).perform([request])
+        let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        print("Live Desktop labels: \(labels)")
+        #expect(labels.contains { $0.contains("Import Test") }, "Imported folder is not visible before reboot")
+        #expect(labels.contains { $0.contains("Standalone") }, "Imported file is not visible before reboot")
     }
     #expect(queued, "Guest helper did not poll")
     #expect(copied, "Guest did not acknowledge successful Desktop copy")
