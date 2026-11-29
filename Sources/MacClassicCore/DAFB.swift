@@ -226,6 +226,10 @@ public struct DAFB: Equatable, Sendable {
                 paletteIndex = 0
                 paletteAddress &+= 1
             }
+        // The DAFB drivers select AC842a PCBR1 by writing 1 to the address register first
+        // (ROM driver for mode index 4, after programming the depth), so that write must not
+        // replace the pixel bus control: it reset millions of colors to 1 bit at startup.
+        case 0x20 where paletteAddress == 1: break
         case 0x20: pixelControl = data
         default: break
         }
