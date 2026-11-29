@@ -59,6 +59,17 @@ private func transferCommand(_ opcode: UInt8, _ argument: UInt32 = 0, length: In
     let longName = root.appendingPathComponent(String(repeating: "a", count: 32))
     try Data().write(to: longName)
     #expect(throws: DesktopTransfer.TransferError.self) { try transfer.enqueue([longName]) }
+    let component = String(repeating: "b", count: 31)
+    let nested = (0..<7).reduce(root) { url, _ in url.appendingPathComponent(component) }
+    try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+    let accepted = nested.appendingPathComponent(String(repeating: "c", count: 30))
+    try Data().write(to: accepted)
+    let top = root.appendingPathComponent(component)
+    try transfer.enqueue([top]) // Seven 31-byte names, separators, and 30 bytes = 254.
+    _ = transfer.execute(transferCommand(0xC2, 1))
+    try Data().write(to: nested.appendingPathComponent(String(repeating: "c", count: 31)))
+    #expect(throws: DesktopTransfer.TransferError.self) { try transfer.enqueue([top]) }
+    #expect(transfer.ready)
     #expect(transfer.execute([0xC0]).status == 2)
     #expect(SCSIDisk.commandLength(0xC0) == 10)
     #expect(SCSIDisk.commandLength(0xC1) == 10)
