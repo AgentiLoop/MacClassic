@@ -10,7 +10,7 @@ public final class DesktopTransfer: @unchecked Sendable, Equatable {
             switch self {
             case .unavailable: return "Run Desktop Import inside the emulated Mac before dropping files."
             case .busy: return "A Desktop import is already pending. Wait for it to finish."
-            case .unsupported(let path): return "Cannot import \(path). Use regular files and folders with Mac Roman names of at most 31 bytes and paths of at most 255 bytes. Symbolic links are not followed."
+            case .unsupported(let path): return "Cannot import \(path). Use regular files and folders with Mac Roman names of at most 31 bytes and paths of at most 254 bytes. Symbolic links are not followed."
             case .tooLarge: return "The drop exceeds the 64 MiB or 4,096-item transfer limit."
             }
         }
@@ -51,7 +51,7 @@ public final class DesktopTransfer: @unchecked Sendable, Equatable {
             guard values.isSymbolicLink != true, values.isRegularFile == true || values.isDirectory == true,
                   !name.contains(":"), let encodedName = name.data(using: .macOSRoman),
                   !encodedName.isEmpty, encodedName.count <= 31,
-                  let encodedPath = path.data(using: .macOSRoman), encodedPath.count <= 255 else {
+                  let encodedPath = path.data(using: .macOSRoman), encodedPath.count <= 254 else {
                 throw TransferError.unsupported(url.path)
             }
             guard count < 4096 else { throw TransferError.tooLarge }
