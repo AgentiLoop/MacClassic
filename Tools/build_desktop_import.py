@@ -28,7 +28,7 @@ def build():
         subprocess.run(["m68k-elf-objcopy", "-O", "binary", "--only-section=.text", str(elf), str(binary)], check=True)
         code = binary.read_bytes()
     # One classic CODE segment; CODE 0's jump table loads CODE 1 at offset zero.
-    code0 = struct.pack(">IIIIHHHH", 0, 0, 8, 32, 0, 0x3F3C, 1, 0xA9F0)
+    code0 = struct.pack(">IIIIHHHH", 40, 0, 8, 32, 0, 0x3F3C, 1, 0xA9F0)
     code1 = struct.pack(">HH", 0, 1) + code
     app = machfs.File()
     app.type, app.creator = b"APPL", b"MCDP"
