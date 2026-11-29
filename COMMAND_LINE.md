@@ -96,6 +96,41 @@ partition map with a 68000 driver; `Tools/prepare_scsi_disk.py` builds one.
 - **Command-Q** quits the emulator; other Command combinations go to the Mac.
 - When execution stops, the last frame stays on screen and the title bar shows why.
 
+## Display rendering
+
+Both live windows use Metal when available, with CPU presentation as a fallback if
+Metal initialization fails. The startup log identifies the selected renderer.
+Guest pixels remain packed until the GPU decodes them: Classic monochrome and
+Quadra 1/2/4/8-bit indexed, x555, and xRGB modes use the same presentation path.
+PNG snapshots still use the CPU reference renderer.
+
+Quadra snapshots capture pixels, palette, stride and dimensions together at an
+emulated frame boundary. Disabled video clears to black. Three upload buffers
+are reused only after GPU completion; unchanged frames skip rendering. This
+addresses host-side stale frames and upload races, not incomplete drawing inside
+guest QuickDraw. No QuickDraw traps or guest instruction/cycle counts are changed.
+
+Validation on Apple M4: 131 release tests passed, including GPU readback equality
+against the CPU renderer at all six depths, palette changes, disabled display,
+VRAM bounds, orientation/scaling and three simultaneous uploads. Both live windows
+logged Metal initialization and reached their smoke-test instruction limits.
+Interactive Finder drawing and guest-controlled mode switches have not yet been
+visually verified; CPU fallback and non-Apple GPUs have not been exercised.
+
+Run the diagnostic with `swift test -c release --filter packedScanoutPreparationTimings`.
+One isolated 120-iteration run measured:
+
+| Operation | CPU reference | New host preparation/submission | GPU |
+|---|---:|---:|---:|
+| Classic 512×342 snapshot | 308.5 µs grayscale expansion | 0.50 µs packed snapshot only | not measured |
+| Quadra 640×480 1-bit | 430.6 µs RGBA conversion | 29.0 µs | 33.9 µs |
+| Quadra 640×480 8-bit | 431.3 µs RGBA conversion | 24.5 µs | 33.7 µs |
+| Quadra 640×480 32-bit | 581.6 µs RGBA conversion | 55.9 µs | 27.8 µs |
+
+These are rendering microbenchmarks, not whole-emulator speedups or guest cycle
+savings. The old 32-bit live path already bypassed RGBA conversion, so its table
+entry is a reference-decoder comparison, not an old-versus-new live-path result.
+
 ## Exit status (headless)
 
 | Status | Meaning |
