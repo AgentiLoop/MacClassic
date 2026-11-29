@@ -143,6 +143,32 @@ installed in `System Folder:Startup Items`; dismiss any startup warning and wait
 for startup applications to launch before dropping files. Press Escape to release
 captured host input. Existing working images are not automatically upgraded.
 
+#### Checking and repairing a disk image
+
+If the Finder reports **The disk "Untitled" cannot be used, because it cannot be
+found**, or after any unclean stop, shut the guest down, quit the emulator and run:
+
+```sh
+python3 Tools/repair_hfs.py IMG/my-disk.img            # list problems only
+python3 Tools/repair_hfs.py IMG/my-disk.img --repair   # fix them in place
+```
+
+Repair needs only the Python standard library. It keeps every file where it is,
+rebuilds the catalog B-tree, counts and allocation bitmap, verifies the result and
+leaves the previous bytes in `my-disk.img.before-repair`. It stops without writing
+when a fix would need guessing (items in folders that no longer exist, overlapping
+files, a damaged extents tree).
+
+Cause of that Finder error: `machfs`, which the image tools use to rebuild a
+volume, writes catalog thread records only as long as the name they hold, while
+Mac OS rewrites them in place at the full 46 bytes. With the QuickTime extension
+enabled, System 7.5.5 was traced renaming such a boot volume to each Recent Items
+alias's volume name and back during startup; the rename leaves the root directory
+recorded under a name that does not exist. `Tools/build_desktop_import.py` and
+`Tools/prepare_classic_system.py` now pass their output through the same repair,
+so new images do not carry the short records. Images built earlier do until they
+are repaired; the check reports them.
+
 Limits and behavior (`Sources/MacClassicCore/DesktopTransfer.swift:7–109`;
 `Tools/DesktopImport.c:81–139`):
 
