@@ -114,6 +114,7 @@ static Err importItems(U32 count, U16 volume, U32 directory) {
         e=fileCall(7,pb);
         if (e) return e;
         copy(pb+32,record+12,8);
+        putLong(pb+48,directory); /* HGetFInfo returns a file ID in ioDirID. */
         e=fileCall(8,pb);
         if (e) return e;
     }
