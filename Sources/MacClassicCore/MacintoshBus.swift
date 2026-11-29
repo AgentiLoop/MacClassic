@@ -60,6 +60,19 @@ public struct MacintoshBus: M68KBus {
         return UInt32(Self.ramSize - (main ? 0x5900 : 0xD900))
     }
 
+    /// Packed physical scanout, copied without expanding each bit into a host pixel.
+    public func packedFramebuffer() -> PackedFramebuffer {
+        let count = displayWidth * displayHeight / 8
+        let bytes = videoMode == .classic
+            ? Array(ram[Int(screenBase)..<(Int(screenBase) + count)])
+            : Array(videoRAM.prefix(count))
+        var palette = [UInt32](repeating: 0, count: 256)
+        palette[0] = 0xFFFFFF
+        return PackedFramebuffer(width: displayWidth, height: displayHeight,
+                                 rowBytes: displayWidth / 8, bitsPerPixel: 1,
+                                 bytes: bytes, palette: palette)
+    }
+
     /// Top-down 8-bit grayscale snapshot: MSB first, one is black, zero is white.
     /// Video reads physical memory even while the CPU sees the startup ROM overlay.
     public func screenPixels() -> [UInt8] {
