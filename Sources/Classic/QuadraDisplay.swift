@@ -189,16 +189,16 @@ private final class QuadraEmulator: @unchecked Sendable {
                     clockOrigin = now
                 }
                 if let limit, machine.executedInstructions >= limit { reason = "instruction limit reached"; break }
-                if machine.executedInstructions >= target {
-                    // Ahead of real time: wait for roughly the time 20,000 instructions take.
-                    Thread.sleep(forTimeInterval: min(0.002, Double(machine.executedInstructions + 20_000 - target) / rate))
+                // Run whole slices only. Once caught up, sleep until the next slice is due
+                // instead of executing the handful of instructions that have just become due.
+                let untilAudio = Quadra700.instructionsPerFrame - machine.executedInstructions % Quadra700.instructionsPerFrame
+                let count = min(20_000, untilAudio, (limit ?? .max) - machine.executedInstructions)
+                if machine.executedInstructions + count > target {
+                    Thread.sleep(forTimeInterval: min(0.002, Double(machine.executedInstructions + count - target) / rate))
                     continue
                 }
                 recent.append(machine.cpu.programCounter)
                 if recent.count > 24 { recent.removeFirst() }
-                let untilAudio = Quadra700.instructionsPerFrame - machine.executedInstructions % Quadra700.instructionsPerFrame
-                let count = min(20_000, target - machine.executedInstructions, untilAudio,
-                                (limit ?? .max) - machine.executedInstructions)
                 try machine.run(instructions: Int(count))
                 if machine.cpu.isStopped && machine.cpu.statusRegister & 0x0700 == 0x0700 {
                     let disks = machine.bus.scsi.targets.compactMap { $0 }
