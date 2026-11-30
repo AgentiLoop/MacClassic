@@ -407,3 +407,15 @@ func quadra700RGBARenderMatchesFrame(pixelControl: UInt32) throws {
     #expect(try seconds(&bus) == start + 2)
     #expect(bus.via1.interruptFlags & VIA6522.Interrupt.ca2 != 0)
 }
+
+@Test func quadra700StartsWith32BitAddressingPRAM() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    #expect((0x0C..<0x10).map { bus.rtc[pram: $0] } == Array("NuMc".utf8))
+    #expect((0x76..<0x7C).map { bus.rtc[pram: $0] } == [0x00, 0x01, 0xFF, 0xFF, 0xFF, 0xDF])
+    #expect(bus.rtc[pram: 0x8A] == 0x05)
+    #expect((0..<256).filter { bus.rtc[pram: $0] != 0 }.count == 10)
+    // The guest's own setting lasts for the session: device reset keeps PRAM.
+    bus.rtc[pram: 0x8A] = 0
+    bus.resetDevices()
+    #expect(bus.rtc[pram: 0x8A] == 0)
+}

@@ -167,7 +167,7 @@ public struct Quadra700Bus: M68KBus {
     public var video = DAFB()
     /// SONIC at $5000A000; its interrupt drives VIA2 PA0 active low.
     public var ethernet = SONIC()
-    private var rtc = RTCParameterRAM()
+    var rtc = RTCParameterRAM()
     private var rtcFrames = 0
     private var rtcClockHigh = true
 
@@ -179,6 +179,17 @@ public struct Quadra700Bus: M68KBus {
         let now = Date()
         rtc.seconds = UInt32(truncatingIfNeeded: Int(now.timeIntervalSince1970) + 2_082_844_800
                              + TimeZone.current.secondsFromGMT(for: now))
+        // PRAM is not kept between launches, and from blank PRAM the ROM starts System 7
+        // in 24-bit mode, which can use only 8 MiB of the 36 MiB installed. Start as if
+        // 32-Bit Addressing had been turned on in the Memory control panel: the 'NuMc'
+        // signature that stops the ROM clearing extended PRAM, the six bytes this ROM
+        // itself writes at $76 on blank PRAM (without them it finds no startup device),
+        // and memory flags $05 at $8A (the value Basilisk II's emul_op.cpp forces for
+        // "32bit mode is always enabled"). The ROM still fills in the original 20 bytes.
+        for (address, bytes): (Int, [UInt8]) in [(0x0C, Array("NuMc".utf8)),
+                                                 (0x76, [0x00, 0x01, 0xFF, 0xFF, 0xFF, 0xDF]), (0x8A, [0x05])] {
+            for (offset, byte) in bytes.enumerated() { rtc[pram: address + offset] = byte }
+        }
         resetDevices()
     }
 
