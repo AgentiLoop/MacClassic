@@ -15,6 +15,12 @@ struct RTCParameterRAM {
     private var phase = Phase.command
     private(set) var data: UInt8 = 0
 
+    /// Direct access to a battery-backed byte by extended address, bypassing write protection.
+    subscript(pram address: Int) -> UInt8 {
+        get { ram[address] }
+        set { ram[address] = newValue }
+    }
+
     mutating func resetSerial() {
         pins = 7
         shift = 0
@@ -94,9 +100,10 @@ struct RTCParameterRAM {
         phase = .read
     }
 
+    /// The 20 original PRAM bytes are the same cells as extended addresses $08–$0B and
+    /// $10–$1F (MAME macrtc.cpp indexes m_pram by the register number). The ROM keeps its
+    /// 'NuMc' validity signature at extended $0C–$0F, between the two groups.
     private func legacyAddress(_ register: Int) -> Int? {
-        if (8...11).contains(register) { return register + 8 }
-        if (16...31).contains(register) { return register - 16 }
-        return nil
+        (8...11).contains(register) || (16...31).contains(register) ? register : nil
     }
 }

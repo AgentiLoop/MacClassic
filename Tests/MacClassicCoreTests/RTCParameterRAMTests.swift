@@ -65,12 +65,19 @@ private struct PRAMHost {
     for address in 0..<256 {
         #expect(try host.read(host.extended(address, read: true)) == UInt8(address) ^ 0xA5)
     }
-    // Legacy and extended commands address the same parameter bytes.
+    // Legacy registers 16–31 and 8–11 are the cells at the same extended addresses,
+    // leaving the ROM's validity signature at extended $0C–$0F untouched.
     try host.write([0x41, 0xB6])
     #expect(try host.read([0xC1]) == 0xB6)
-    #expect(try host.read(host.extended(0, read: true)) == 0xB6)
+    #expect(try host.read(host.extended(16, read: true)) == 0xB6)
     try host.write([0x21, 0x73])
-    #expect(try host.read(host.extended(16, read: true)) == 0x73)
+    #expect(try host.read(host.extended(8, read: true)) == 0x73)
+    for address in 12..<16 {
+        #expect(try host.read(host.extended(address, read: true)) == UInt8(address) ^ 0xA5)
+    }
+    try host.write([0x7D, 0x5A]) // register 31
+    #expect(try host.read(host.extended(31, read: true)) == 0x5A)
+    #expect(try host.read(host.extended(0, read: true)) == 0xA5)
     try host.write([0x35, 0x80])
     try host.write([0x41, 0x12])
     #expect(try host.read([0xC1]) == 0xB6)
