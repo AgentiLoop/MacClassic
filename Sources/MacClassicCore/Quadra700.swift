@@ -5,12 +5,14 @@ import M68K
 /// Quadra 700 bring-up harness, not yet a bootable machine.
 /// CPU implementation stays in M68K; physical mapping stays here.
 public struct Quadra700 {
-    /// The MC68040 core supplies no cycle counts; VIAs (C7M/10 = 783.36 kHz) against the
-    /// 12 M instructions per emulated second below are approximated as one VIA tick per this
-    /// many instructions (800 kHz, 2% fast). SWIM, ADB, SCC and EASC advance with the VIAs.
-    public static let instructionsPerVIATick = 15
-    /// Approximate 60 Hz frame at 25 MHz assuming ~2 clocks per instruction.
-    public static let instructionsPerFrame: UInt64 = 200_000
+    /// The MC68040 core supplies no cycle counts, so guest time is counted in instructions:
+    /// 25 to each VIA E clock (C7M/10 = 783.36 kHz), which makes 19,584,000 an emulated
+    /// second. Published ratings for the 25 MHz MC68040 start at 20 million instructions
+    /// per second. SWIM, ADB, SCC and EASC advance with the VIAs.
+    public static let instructionsPerVIATick = 25
+    public static let instructionsPerSecond = instructionsPerVIATick * 783_360
+    /// A 60 Hz frame.
+    public static let instructionsPerFrame = UInt64(instructionsPerSecond / 60)
     public var cpu = MC68040()
     public var bus: Quadra700Bus
     public private(set) var executedInstructions: UInt64 = 0

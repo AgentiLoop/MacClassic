@@ -161,7 +161,7 @@ private final class QuadraEmulator: @unchecked Sendable {
     }
 
     private func run() {
-        let rate = Double(Quadra700.instructionsPerFrame) * 60
+        let rate = Double(Quadra700.instructionsPerSecond)
         var clockOrigin = ProcessInfo.processInfo.systemUptime
         var instructionOrigin = machine.executedInstructions
         var reason = "stopped"

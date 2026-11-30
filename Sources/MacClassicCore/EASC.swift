@@ -144,12 +144,12 @@ public struct EASC: Equatable, Sendable {
         return sample
     }
 
-    /// Same approximate instruction clock as the Quadra raster (200,000 instructions/60 Hz).
+    /// Same instruction clock as the Quadra raster and VIAs (`Quadra700.instructionsPerSecond`).
     /// Device progress is independent of host audio availability and buffer draining.
     public mutating func advance(instructions: Int) {
         clock += instructions * Self.sampleRate
-        while clock >= 12_000_000 {
-            clock -= 12_000_000
+        while clock >= Quadra700.instructionsPerSecond {
+            clock -= Quadra700.instructionsPerSecond
             if registers[1] == 1 {
                 for ch in 0..<2 {
                     let base = 0x700 + ch * 0x20
