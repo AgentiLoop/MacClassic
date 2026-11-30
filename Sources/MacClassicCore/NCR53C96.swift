@@ -242,9 +242,10 @@ public struct NCR53C96: Equatable, Sendable {
     private mutating func advanceDataPhase() throws {
         if phase == .dataIn && dataIn.isEmpty && fifo.isEmpty { phase = .status }
         if phase == .dataOut && dataOut.count >= dataOutExpected {
-            guard let id = connected, var disk = targets[id] else { return }
-            let response = try disk.completeWrite(Array(dataOut.prefix(dataOutExpected)))
-            targets[id] = disk
+            // Written in place: a copy of the target would share the image and force the
+            // whole of it to be duplicated on every write.
+            guard let id = connected, targets[id] != nil else { return }
+            let response = try targets[id]!.completeWrite(Array(dataOut.prefix(dataOutExpected)))
             targetStatus = response.status
             dataOut = []
             phase = .status
