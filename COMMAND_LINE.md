@@ -65,7 +65,7 @@ fixed 512×342 screen may not work with them. See `EXPERIMENTAL_VIDEO.md`.
 ## Quadra 700 mode (experimental)
 
 Emulates a Quadra 700: MC68040 (untimed, about 12 million instructions per
-emulated second), 36 MiB RAM, DAFB colour video, two VIAs, NCR 53C96 SCSI, EASC
+emulated second), 36 MiB RAM (32-bit addressing on at every launch), DAFB colour video, two VIAs, NCR 53C96 SCSI, EASC
 stereo sound, ADB, SCC, SWIM (no drives) and SONIC registers. In `--display`
 mode the CPU runs on its own thread, paced to real time. Mac OS 7.5.5 boots to
 the Finder, but compatibility is incomplete.

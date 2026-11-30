@@ -203,7 +203,15 @@ swift test -c release --filter guestDesktopImporterRoundTrip
 ### RTC/PRAM
 
 There are 256 session-local parameter bytes with legacy/extended serial addressing
-and write protection. VIA PB0 carries data, PB1 clock, and PB2 active-low select;
+and write protection. The 20 original PRAM bytes are the cells at extended addresses
+$08–$0B and $10–$1F, as on the real chip, so the ROM's `NuMc` signature at $0C–$0F
+survives and a guest Restart keeps its settings.
+
+The Quadra 700 starts each launch with 32-Bit Addressing on (signature, startup-device
+defaults and memory flags pre-set in PRAM). From blank PRAM the ROM would start
+System 7 in 24-bit mode with 8 MiB usable out of 36 MiB; StuffIt Expander 5.5, for
+one, then quits without a message on archives that need a 2 MiB buffer. Turning the
+option off in the Memory control panel lasts until the emulator is quit. VIA PB0 carries data, PB1 clock, and PB2 active-low select;
 ORB and DDRB writes update effective pin levels. Undriven controls are assumed high.
 Reset cancels a transfer and clears serial output while retaining parameter bytes,
 stored seconds and protection (`Sources/MacClassicCore/RTCParameterRAM.swift:5–87`;
