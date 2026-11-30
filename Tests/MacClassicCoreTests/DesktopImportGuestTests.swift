@@ -80,7 +80,7 @@ import Vision
     }
     if quadra && copied {
         // Let Finder notice the changed dates or the update event without rebooting:
-        // 30 guest seconds at 60 frames of 200,000 instructions.
+        // about 18 guest seconds at 19,584,000 instructions a second.
         try q700!.run(instructions: 360_000_000)
         var rgba: [UInt8] = []
         let size = q700!.bus.video.renderRGBA(into: &rgba)

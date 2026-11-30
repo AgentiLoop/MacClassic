@@ -23,13 +23,13 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
     chip.write(1, to: 0x801)
     chip.write(0, to: 0)
     chip.write(255, to: 0x400)
-    chip.advance(instructions: 272)
+    chip.advance(instructions: 444) // 19,584,000 / 44,100 = 444.08 instructions a frame.
     #expect(chip.drainAudio().isEmpty)
     chip.advance(instructions: 1)
     #expect(chip.drainAudio() == [-1, Float(127) / 128])
     #expect(chip.drainAudio().isEmpty)
     chip.reset()
-    chip.advance(instructions: 200_000)
+    chip.advance(instructions: Int(Quadra700.instructionsPerFrame))
     #expect(chip.drainAudio() == [Float](repeating: 0, count: 1470))
 }
 
@@ -41,7 +41,7 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
     chip.write(0x80, to: 0xF08)
     chip.write(0, to: 0)
     chip.write(255, to: 0)
-    chip.advance(instructions: 1089) // Four 44.1 kHz frames, two source samples.
+    chip.advance(instructions: 1777) // Four 44.1 kHz frames, two source samples.
     let pcm = chip.drainAudio()
     #expect(stride(from: 0, to: pcm.count, by: 2).map { pcm[$0] } == [0, -1, -1, Float(127) / 128])
     for (mode, packed, expected): (UInt8, UInt8, [Float]) in [
@@ -52,7 +52,7 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
         chip.write(mode, to: 0xF08)
         chip.write(0, to: 0) // No filter, no shift.
         chip.write(packed, to: 0)
-        chip.advance(instructions: (expected.count * 12_000_000 + 44_099) / 44_100)
+        chip.advance(instructions: (expected.count * Quadra700.instructionsPerSecond + 44_099) / 44_100)
         let decoded = chip.drainAudio()
         #expect(stride(from: 0, to: decoded.count, by: 2).map { decoded[$0] } == expected)
     }
@@ -66,9 +66,9 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
         chip.write(128, to: 0x400)
     }
     chip.write(0, to: 0xF09)
-    chip.advance(instructions: 545) // Two frames: pre-consumption levels 513, 512.
+    chip.advance(instructions: 889) // Two frames: pre-consumption levels 513, 512.
     #expect(!chip.interruptRequested)
-    chip.advance(instructions: 272) // Pre-consumption level 511.
+    chip.advance(instructions: 444) // Pre-consumption level 511.
     #expect(chip.interruptRequested)
     #expect(chip.read(0x804) & 5 == 5)
     #expect(chip.interruptRequested) // B half-empty prevents acknowledgement.
@@ -81,7 +81,7 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
     #expect(!chip.interruptRequested)
     chip.write(0x80, to: 0x803)
     #expect(chip.read(0x804) & 0xA == 0xA)
-    chip.advance(instructions: 3_000_000)
+    chip.advance(instructions: 5_000_000)
     #expect(chip.drainAudio().count == 16_384)
     chip.reset()
     #expect(chip == EASC())
@@ -198,12 +198,12 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
     speaker.write(1, to: 0x801)
     speaker.write(0, to: 0)
     speaker.write(128, to: 0x400)
-    speaker.advance(instructions: 273)
+    speaker.advance(instructions: 445)
     speaker.write(0, to: 0x801) // Disabled DAC retains the last stereo sample.
     var digital = speaker
     for _ in 0..<10 {
-        speaker.advance(instructions: 200_000)
-        digital.advance(instructions: 200_000)
+        speaker.advance(instructions: Int(Quadra700.instructionsPerFrame))
+        digital.advance(instructions: Int(Quadra700.instructionsPerFrame))
         let filtered = speaker.drainSpeakerAudio()
         let raw = digital.drainAudio()
         #expect(stride(from: 0, to: raw.count, by: 2).allSatisfy { raw[$0] == -1 })
@@ -211,7 +211,7 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
         #expect(speaker.registers == digital.registers)
         #expect(speaker.interruptRequested == digital.interruptRequested)
     }
-    speaker.advance(instructions: 200_000)
+    speaker.advance(instructions: Int(Quadra700.instructionsPerFrame))
     #expect(speaker.drainSpeakerAudio().allSatisfy { abs($0) < 0.0001 })
     speaker.reset()
     #expect(speaker == EASC())
@@ -225,11 +225,11 @@ func runToGuestEventCall(_ machine: inout Quadra700) throws {
         chip.write(128, to: 0x400)
     }
     var chunked = chip
-    chip.advance(instructions: 240_000)
+    chip.advance(instructions: 390_000)
     let whole = chip.drainSpeakerAudio()
     var pieces: [Float] = []
     for _ in 0..<12 {
-        chunked.advance(instructions: 20_000)
+        chunked.advance(instructions: 32_500)
         pieces.append(contentsOf: chunked.drainSpeakerAudio())
         #expect(chunked.drainSpeakerAudio().isEmpty)
     }
