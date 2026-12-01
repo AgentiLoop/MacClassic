@@ -124,6 +124,15 @@ public struct FloppyPort: Equatable, Sendable {
         heldByGuest = false
     }
 
+    /// The machine restarted: its driver has forgotten the disk, which stays in the drive
+    /// and arrives again when the driver next looks.
+    public mutating func reset() {
+        heldByGuest = false
+        removalUnseen = false
+        position = 0
+        result = 0
+    }
+
     private var visible: FloppyDisk? { removalUnseen ? nil : disk }
 
     private var status: UInt32 {

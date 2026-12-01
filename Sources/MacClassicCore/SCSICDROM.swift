@@ -18,7 +18,9 @@ public struct SCSICDROM: Equatable, Sendable {
     private var mediaChanged = false
     private var senseKey: UInt8 = 0
     private var senseCode: UInt8 = 0
-    private var removalPrevented = false
+    /// The guest has locked the disc in with PREVENT MEDIUM REMOVAL, as it does while a
+    /// volume on it is mounted.
+    public private(set) var removalPrevented = false
     private var pendingModeSelect = 0
     /// Bytes of an Apple AUDIO CONTROL parameter list still to arrive (volume; ignored).
     private var pendingAudioControl = 0

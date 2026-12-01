@@ -31,6 +31,8 @@ public final class MediaFile: @unchecked Sendable, Equatable {
     private var descriptor: Int32
     /// 1 for a regular file; a raw device must be read in whole blocks of this size.
     private let granularity: Int
+    /// The block size of a raw device (2048 for a data CD); nil for a regular file.
+    public var deviceBlockSize: Int? { granularity == 1 ? nil : granularity }
 
     public static func == (lhs: MediaFile, rhs: MediaFile) -> Bool { lhs === rhs }
 

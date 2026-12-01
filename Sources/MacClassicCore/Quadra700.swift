@@ -507,6 +507,7 @@ public struct Quadra700Bus: M68KBus {
         swim.reset()
         ethernet.reset()
         scsi.reset()
+        floppy.reset()
         via2.setLine(.ca1, high: true)
         rtc.resetSerial()
         via1.inputA = 0xC1
