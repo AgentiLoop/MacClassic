@@ -31,6 +31,9 @@ var machineName = "classic"
 var resolution: String?
 var maximumColors: Quadra700.MaximumColors?
 var turbo = false
+var floppyPath: String?
+var cdPath: String?
+var secondDiskPath: String?
 var index = 0
 while index < arguments.count {
     switch arguments[index] {
@@ -68,6 +71,16 @@ while index < arguments.count {
             exit(2)
         }
         diskPath = arguments[index]
+    case "--floppy", "--cd", "--second-disk":
+        let option = arguments[index]
+        index += 1
+        guard index < arguments.count, !arguments[index].hasPrefix("--") else {
+            print("\(option) requires an image path.")
+            exit(2)
+        }
+        if option == "--floppy" { floppyPath = arguments[index] }
+        else if option == "--cd" { cdPath = arguments[index] }
+        else { secondDiskPath = arguments[index] }
     case "--snapshot":
         index += 1
         guard index < arguments.count else {
@@ -85,7 +98,7 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: Classic <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--turbo (Quadra --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]")
+    print("Usage: Classic <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--cd image] [--second-disk image] (Quadra) [--turbo (Quadra --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]")
     exit(2)
 }
 let defaultLimit = machineName == "quadra700" && display ? "0" : "100000"
@@ -97,6 +110,11 @@ guard let limit = Int(positional.count == 2 ? positional[1] : defaultLimit),
 
 if maximumColors != nil && (machineName != "quadra700" || resolution != "1024x768") {
     print("--thousands and --millions require --machine quadra700 --resolution 1024x768.")
+    exit(2)
+}
+
+if (floppyPath != nil || cdPath != nil || secondDiskPath != nil) && machineName != "quadra700" {
+    print("--floppy, --cd and --second-disk require --machine quadra700.")
     exit(2)
 }
 
@@ -125,10 +143,39 @@ if machineName == "quadra700" {
             machine.bus.scsi.attach(disk, id: 0)
             print("Attached \(writableDisk ? "WRITABLE" : "read-only") SCSI ID 0 on the 53C96: \(diskPath)")
         }
-        print("Experimental Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes. Not bootable yet.")
+        var media = QuadraDisplay.Media(boot: diskPath.map { URL(fileURLWithPath: $0) })
+        if let secondDiskPath {
+            // Written in place when the file allows it, like a disk attached from the menu.
+            let url = URL(fileURLWithPath: secondDiskPath)
+            let disk = FileManager.default.isWritableFile(atPath: secondDiskPath) ? try SCSIDisk(writableImageAt: url)
+                : try SCSIDisk(image: Array(try Data(contentsOf: url)))
+            machine.bus.scsi.attach(disk, id: 1)
+            media.second = url
+            print("Attached \(disk.writable ? "WRITABLE" : "read-only") SCSI ID 1: \(secondDiskPath)")
+        }
+        if let cdPath {
+            let url = URL(fileURLWithPath: cdPath)
+            machine.bus.scsi.cdrom?.insert(try MediaFile(url: url))
+            media.cd = url.lastPathComponent
+            print("CD-ROM (SCSI ID \(NCR53C96.cdromID)): \(cdPath)")
+        }
+        if let floppyPath {
+            guard machine.bus.hasFloppyDrive else {
+                print("This ROM has no .Sony driver to replace, so there is no floppy drive.")
+                exit(2)
+            }
+            let url = URL(fileURLWithPath: floppyPath)
+            let disk = try FloppyDisk(url: url)
+            machine.bus.floppy.insert(disk)
+            media.floppy = url
+            print("Floppy disk\(disk.locked ? " (locked)" : ""): \(floppyPath)")
+        }
+        print("Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes.")
         print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
         if display {
-            MainActor.assumeIsolated { QuadraDisplay(machine: machine, limit: limit, snapshot: snapshot, turbo: turbo).run() }
+            MainActor.assumeIsolated {
+                QuadraDisplay(machine: machine, limit: limit, snapshot: snapshot, turbo: turbo, media: media).run()
+            }
             exit(0)
         }
         var recentPCs: [UInt32] = []

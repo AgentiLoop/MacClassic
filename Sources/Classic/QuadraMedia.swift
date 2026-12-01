@@ -1,0 +1,329 @@
+import AppKit
+import MacClassicCore
+
+/// The Quadra window's menus and what they do to the drives: floppy disks, CD-ROM images
+/// and discs, the two hard disks, restart. Host shortcuts use Control-Command, because a
+/// plain Command key belongs to Mac OS in the window.
+extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
+    func buildMenu() {
+        let main = NSMenu()
+        func add(_ title: String, _ items: [NSMenuItem]) {
+            let item = NSMenuItem(), menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            item.submenu = menu
+            main.addItem(item)
+        }
+        func item(_ title: String, _ action: Selector?, _ key: String = "") -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = [.control, .command]
+            item.target = self
+            return item
+        }
+        let quit = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        add("Classic", [quit])
+
+        let discs = item("Insert CD-ROM Disc", nil)
+        discMenu.delegate = self
+        discs.submenu = discMenu
+        func recent(_ key: String) -> NSMenuItem {
+            let menu = recentMenus[key]!
+            menu.delegate = self
+            let item = item(menu.title, nil)
+            item.submenu = menu
+            return item
+        }
+        turboItem.keyEquivalentModifierMask = [.control, .command]
+        turboItem.target = self
+        turboItem.state = emulator.isTurbo ? .on : .off
+        add("Machine", [
+            item("Insert Floppy Disk…", #selector(chooseFloppy), "f"),
+            recent("RecentFloppyDisks"),
+            item("Eject Floppy Disk", #selector(ejectFloppy)),
+            .separator(),
+            item("Insert CD-ROM Image…", #selector(chooseCDImage), "d"),
+            recent("RecentCDImages"),
+            discs,
+            item("Eject CD-ROM", #selector(ejectCD)),
+            .separator(),
+            item("Startup Hard Disk…", #selector(chooseStartupDisk)),
+            item("Second Hard Disk…", #selector(chooseSecondDisk)),
+            recent("RecentHardDisks"),
+            item("Remove Second Hard Disk", #selector(removeSecondDisk)),
+            .separator(),
+            item("Restart Macintosh", #selector(restartMachine), "r"),
+            turboItem,
+        ])
+        speedItem.target = self
+        speedItem.state = UserDefaults.standard.bool(forKey: "ShowSpeed") ? .on : .off
+        add("View", [speedItem, item("Show Log in Finder", #selector(showLog))])
+        NSApplication.shared.mainMenu = main
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(chooseFloppy): return drives.hasFloppyDrive
+        case #selector(ejectFloppy): return media.floppy != nil
+        case #selector(ejectCD): return media.cd != nil
+        case #selector(removeSecondDisk): return media.second != nil
+        default: return true
+        }
+    }
+
+    /// Remembers an image at the head of its list of eight.
+    func remember(_ url: URL, in key: String) {
+        var paths = UserDefaults.standard.stringArray(forKey: key) ?? []
+        paths.removeAll { $0 == url.path }
+        paths.insert(url.path, at: 0)
+        UserDefaults.standard.set(Array(paths.prefix(8)), forKey: key)
+    }
+
+    @objc func insertRecentFloppy(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { insertFloppy(url) } }
+    @objc func insertRecentCD(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { insertCD(url, name: url.lastPathComponent) } }
+    @objc func startUpFromRecent(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { changeDisk(id: 0, to: url, what: "Start up from \(url.lastPathComponent)") }
+    }
+    @objc func attachRecent(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { changeDisk(id: 1, to: url, what: "Attach \(url.lastPathComponent)") }
+    }
+
+    /// Insert CD-ROM Disc lists the discs in this Mac's optical drives when it opens; the
+    /// Recent menus list the images used before that still exist.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if let key = recentMenus.first(where: { $0.value === menu })?.key {
+            menu.removeAllItems()
+            let urls = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { FileManager.default.fileExists(atPath: $0) }
+                .map { URL(fileURLWithPath: $0) }
+            for url in urls {
+                let entry = menu.addItem(withTitle: url.lastPathComponent, action: nil, keyEquivalent: "")
+                entry.toolTip = url.path
+                if key == "RecentHardDisks" {
+                    // A hard disk can go in either place.
+                    let places = NSMenu()
+                    for (title, action) in [("Start Up from This Disk", #selector(startUpFromRecent(_:))), ("Attach as Second Hard Disk", #selector(attachRecent(_:)))] {
+                        let place = places.addItem(withTitle: title, action: action, keyEquivalent: "")
+                        place.target = self
+                        place.representedObject = url
+                    }
+                    entry.submenu = places
+                } else {
+                    entry.action = key == "RecentFloppyDisks" ? #selector(insertRecentFloppy(_:)) : #selector(insertRecentCD(_:))
+                    entry.target = self
+                    entry.representedObject = url
+                }
+            }
+            if urls.isEmpty { menu.addItem(withTitle: "None", action: nil, keyEquivalent: "") }
+            return
+        }
+        guard menu === discMenu else { return }
+        menu.removeAllItems()
+        let discs = OpticalDiscs.list()
+        for disc in discs {
+            let item = menu.addItem(withTitle: "\(disc.name) (\(disc.device.lastPathComponent.dropFirst()))",
+                                    action: #selector(insertDisc(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = disc
+        }
+        if discs.isEmpty { menu.addItem(withTitle: "No Disc in a Drive", action: nil, keyEquivalent: "") }
+    }
+
+    // MARK: Helpers
+
+    func alert(_ message: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = text
+        alert.beginSheetModal(for: window)
+    }
+
+    /// True when the user chose `button` rather than Cancel.
+    private func confirm(_ message: String, _ text: String, button: String) -> Bool {
+        imageView.releaseInput()
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = text
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func choose(_ title: String, _ message: String) -> URL? {
+        imageView.releaseInput()
+        let panel = NSOpenPanel()
+        panel.title = title
+        panel.message = message
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    // MARK: Floppy
+
+    @objc func chooseFloppy() {
+        if let url = choose("Insert Floppy Disk", "A floppy disk image: 400K, 800K, 720K or 1.4 MB of sectors (.img, .dsk, .image), or a Disk Copy 4.2 file.") {
+            insertFloppy(url)
+        }
+    }
+
+    func insertFloppy(_ url: URL) {
+        guard !drives.floppyHeld || confirm("Mac OS is using the floppy disk in the drive",
+                                            "Replacing it now is like pulling a disk out of the drive: Mac OS may ask for it back, and changes it has not written are lost. Drag the disk to the Trash in Mac OS first.",
+                                            button: "Replace Anyway") else { return }
+        do {
+            let disk = try FloppyDisk(url: url)
+            guard disk.blockCount <= 5760 else {
+                disk.close()
+                return alert("This image is too large for a floppy disk",
+                             "\(url.lastPathComponent) holds \(disk.blockCount / 2) K. Attach a hard disk image with Machine > Second Hard Disk, or a CD-ROM image with Machine > Insert CD-ROM Image.")
+            }
+            emulator.perform { $0.bus.floppy.insert(disk) }
+            media.floppy = url
+            floppySeen = false
+            remember(url, in: "RecentFloppyDisks")
+            log.write("Floppy disk inserted: \(url.path), \(disk.blockCount / 2) K\(disk.isDiskCopy ? ", Disk Copy 4.2" : "")\(disk.locked ? ", locked" : "")")
+            updateTitle()
+        } catch {
+            alert("The floppy disk image could not be inserted", error.localizedDescription)
+        }
+    }
+
+    @objc func ejectFloppy() {
+        guard !drives.floppyHeld || confirm("Mac OS is using this floppy disk",
+                                            "Ejecting it here is like pulling the disk out of the drive: changes Mac OS has not written are lost. Drag the disk to the Trash in Mac OS instead.",
+                                            button: "Eject Anyway") else { return }
+        emulator.perform { $0.bus.floppy.eject() }
+        if let floppy = media.floppy { log.write("Floppy disk ejected: \(floppy.path)") }
+        media.floppy = nil
+        updateTitle()
+    }
+
+    // MARK: CD-ROM
+
+    @objc func chooseCDImage() {
+        if let url = choose("Insert CD-ROM Image", "An image of a whole disc (.iso, .toast, .cdr, .img): HFS, HFS Plus or ISO 9660. Mac OS reads what its own extensions understand.") {
+            insertCD(url, name: url.lastPathComponent)
+        }
+    }
+
+    @objc func insertDisc(_ sender: NSMenuItem) {
+        guard let disc = sender.representedObject as? OpticalDiscs.Disc else { return }
+        insertCD(disc.device, name: disc.name)
+    }
+
+    func insertCD(_ url: URL, name: String) {
+        guard !drives.cdHeld || confirm("Mac OS is using the disc in the CD-ROM drive",
+                                        "Replacing it now is like forcing the tray open. Drag the disc to the Trash in Mac OS first.",
+                                        button: "Replace Anyway") else { return }
+        do {
+            let disc = try MediaFile(url: url)
+            if let block = disc.deviceBlockSize, SCSICDROM.sectorSize % block != 0 {
+                disc.close()
+                return alert("This disc cannot be used",
+                             "It has \(block)-byte sectors, not the 2048 of a data disc. Audio CDs are not supported.")
+            }
+            emulator.perform { $0.bus.scsi.cdrom?.insert(disc) }
+            media.cd = name
+            cdSeen = false
+            if disc.deviceBlockSize == nil { remember(url, in: "RecentCDImages") }
+            log.write("CD-ROM inserted: \(url.path), \(disc.size / 1_048_576) MB")
+            updateTitle()
+        } catch MediaFile.MediaError.cannotOpen(let path, let code) where path.hasPrefix("/dev/") {
+            alert("The disc could not be opened",
+                  "macOS refused access to \(path) (\(String(cString: strerror(code)))). Reading a disc directly may need permission for removable volumes; an image of the disc made with Disk Utility works the same way.")
+        } catch {
+            alert("The CD-ROM could not be inserted", error.localizedDescription)
+        }
+    }
+
+    @objc func ejectCD() {
+        guard !drives.cdHeld || confirm("Mac OS is using this disc",
+                                        "Drag the disc to the Trash in Mac OS to eject it properly.", button: "Eject Anyway") else { return }
+        emulator.perform { $0.bus.scsi.cdrom?.eject() }
+        if let cd = media.cd { log.write("CD-ROM ejected: \(cd)") }
+        media.cd = nil
+        updateTitle()
+    }
+
+    // MARK: Hard disks
+
+    /// Opens a hard disk image in place when the file can be written, else read-only from memory.
+    private func openDisk(_ url: URL) throws -> SCSIDisk {
+        if FileManager.default.isWritableFile(atPath: url.path) { return try SCSIDisk(writableImageAt: url) }
+        return try SCSIDisk(image: Array(try Data(contentsOf: url)))
+    }
+
+    /// Hard disks are found when Mac OS starts, so changing one restarts the Macintosh.
+    func changeDisk(id: Int, to url: URL?, what: String) {
+        let warning = drives.disksClean ? "" : " Mac OS has not shut down: changes it has not written to the disks now attached will be lost."
+        guard confirm("\(what) and restart the Macintosh?",
+                      "Mac OS looks for hard disks when it starts up.\(url == nil ? "" : " Changes are written to the image file as Mac OS makes them.")\(warning)",
+                      button: "Restart") else { return }
+        do {
+            let disk = try url.map(openDisk)
+            if let disk, let url, let head = try? FileHandle(forReadingFrom: url).read(upToCount: 2), head != Data("ER".utf8) {
+                guard confirm("\(url.lastPathComponent) has no partition map",
+                              "A SCSI hard disk image starts with an Apple partition map and a driver; without them Mac OS will not mount it. Tools/prepare_scsi_disk.py wraps a bare volume.",
+                              button: "Attach Anyway") else {
+                    try? disk.eject(force: true)
+                    return
+                }
+            }
+            emulator.perform { machine in
+                // Closing the old image releases its lock; the guest is about to restart.
+                if let old = machine.bus.scsi.detach(id: id) { try? old.eject(force: true) }
+                if let disk { machine.bus.scsi.attach(disk, id: id) }
+                try? machine.reset()
+            }
+            if id == 0 {
+                media.boot = url
+                imageView.desktopTransfer = disk?.desktopTransfer
+            } else {
+                media.second = url
+            }
+            if let url { remember(url, in: "RecentHardDisks") }
+            log.write("SCSI ID \(id): \(url?.path ?? "removed"). Macintosh restarted.")
+            resumeIfStopped()
+            updateTitle()
+        } catch SCSIDisk.ImageError.imageInUse {
+            alert("The image is in use", "\(url?.lastPathComponent ?? "It") is open in another emulator or tool.")
+        } catch {
+            alert("The hard disk image could not be attached", "\(error)")
+        }
+    }
+
+    @objc func chooseStartupDisk() {
+        if let url = choose("Startup Hard Disk", "A SCSI hard disk image with a System Folder. It becomes SCSI ID 0.") {
+            changeDisk(id: 0, to: url, what: "Start up from \(url.lastPathComponent)")
+        }
+    }
+
+    @objc func chooseSecondDisk() {
+        if let url = choose("Second Hard Disk", "A SCSI hard disk image. It becomes SCSI ID 1.") {
+            changeDisk(id: 1, to: url, what: "Attach \(url.lastPathComponent)")
+        }
+    }
+
+    @objc func removeSecondDisk() { changeDisk(id: 1, to: nil, what: "Remove the second hard disk") }
+
+    @objc func restartMachine() {
+        guard drives.disksClean && !drives.floppyHeld || stopped != nil
+                || confirm("Restart without shutting down?",
+                           "Mac OS has disks mounted. Special > Restart inside Mac OS is the safe way; restarting here is like the reset switch.",
+                           button: "Restart") else { return }
+        // Shut Down closed the hard disk images; a restart opens them again.
+        if stopped != nil, !emulator.isActive {
+            for (id, url) in [(0, media.boot), (1, media.second)] {
+                guard let url, emulator.machine.bus.scsi.targets[id]?.isEjected == true else { continue }
+                do {
+                    let disk = try SCSIDisk(writableImageAt: url)
+                    emulator.perform { $0.bus.scsi.attach(disk, id: id) }
+                    if id == 0 { imageView.desktopTransfer = disk.desktopTransfer }
+                } catch {
+                    return alert("\(url.lastPathComponent) could not be opened again", "\(error)")
+                }
+            }
+        }
+        emulator.perform { try? $0.reset() }
+        log.write("Macintosh restarted from the Machine menu.")
+        resumeIfStopped()
+    }
+}
