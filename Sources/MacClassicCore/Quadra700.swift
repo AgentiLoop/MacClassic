@@ -23,7 +23,12 @@ public struct Quadra700 {
 
     public init(rom: [UInt8], monitor: DAFB.Monitor = .hiRes640x480,
                 maximumColors: MaximumColors = .millions) throws {
-        bus = try Quadra700Bus(rom: Self.prepareROM(rom, monitor: monitor, maximumColors: maximumColors))
+        var prepared = try Self.prepareROM(rom, monitor: monitor, maximumColors: maximumColors)
+        // Floppy images go through a replacement .Sony driver and `FloppyPort`; a ROM
+        // without a .Sony resource is left alone and has no floppy drive.
+        let floppy = FloppyDriver.install(in: &prepared)
+        bus = try Quadra700Bus(rom: prepared)
+        bus.hasFloppyDrive = floppy
         bus.video.monitor = monitor
         try reset()
     }
@@ -187,6 +192,10 @@ public struct Quadra700Bus: M68KBus {
     /// VIA2 CB2 active low (MAME macqd700/dafb turboscsi).
     public var scsi = NCR53C96()
     public var video = DAFB()
+    /// The floppy drive behind the replacement .Sony driver, at $50F38000.
+    public var floppy = FloppyPort()
+    /// Whether the ROM carries the driver that uses `floppy`.
+    public internal(set) var hasFloppyDrive = false
     /// SONIC at $5000A000; its interrupt drives VIA2 PA0 active low.
     public var ethernet = SONIC()
     var rtc = RTCParameterRAM()
@@ -261,6 +270,7 @@ public struct Quadra700Bus: M68KBus {
             defer { updateSCSIInterrupt() }
             return scsi.readDMA()
         case 0x1_E000..<0x2_0000: return address & 1 == 0 ? try swim.read(UInt8((offset >> 9) & 15)) : 0
+        case FloppyPort.offset..<(FloppyPort.offset + FloppyPort.length): return floppy.read(Int(offset - FloppyPort.offset))
         case 0xC000..<0xE000:
             guard address & 1 == 0 else { return 0 }
             let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
@@ -302,6 +312,7 @@ public struct Quadra700Bus: M68KBus {
             try scsi.writeDMA(value)
             updateSCSIInterrupt()
         case 0x1_E000..<0x2_0000: if address & 1 == 0 { try swim.write(value, to: UInt8((offset >> 9) & 15)) }
+        case FloppyPort.offset..<(FloppyPort.offset + FloppyPort.length): floppy.write(value, to: Int(offset - FloppyPort.offset))
         case 0xC000..<0xE000:
             guard address & 1 == 0 else { return }
             let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
