@@ -29,6 +29,9 @@ ROMs and disk images are not included; supply your own.
 | `--writable-disk <image>` | ✓ | ✓ | Attach a disk image read/write as SCSI ID 0. The file is changed in place; use a copy. Cannot be combined with `--disk`. |
 | `--resolution <WxH>` | `512x342` (default), `800x600`, `1024x768` | `640x480` (default), `1024x768` | Screen size. Non-default sizes patch an in-memory copy of the ROM and require the exact supported ROM. |
 | `--thousands` / `--millions` | — | with `--resolution 1024x768` | Deepest colour mode offered at 1024×768 (default `--millions`). Only one can be given. |
+| `--second-disk <image>` | — | ✓ | Attach a second hard disk image as SCSI ID 1, written in place when the file is writable. |
+| `--cd <image>` | — | ✓ | Start with a CD-ROM image in the drive at SCSI ID 3. |
+| `--floppy <image>` | — | ✓ | Start with a floppy disk image in the drive. As on a real Macintosh, a floppy that is not a startup disk is ejected at power-on; insert it from the Machine menu once the Desktop is up. |
 | `--turbo` | — | with `--display` | Start unthrottled: as many instructions a second as the host manages, instead of the emulated 19.6 million. Guest clocks and timers run fast and sound is muted while it is on. **Machine > Turbo** (Control-Command-T) switches it at any time. |
 | `--snapshot <file.png>` | ✓ | ✓ | Save the screen as a PNG when the run ends (instruction limit, halt or STOP). Closing the window does not save one. |
 
@@ -67,7 +70,7 @@ fixed 512×342 screen may not work with them. See `EXPERIMENTAL_VIDEO.md`.
 
 Emulates a Quadra 700: MC68040 (untimed, about 19.6 million instructions per
 emulated second), 36 MiB RAM (32-bit addressing on at every launch), DAFB colour video, two VIAs, NCR 53C96 SCSI, EASC
-stereo sound, ADB, SCC, SWIM (no drives) and SONIC registers. In `--display`
+stereo sound, ADB, SCC, SONIC registers, a CD-ROM drive and a floppy drive (see below). In `--display`
 mode the CPU runs on its own thread, paced to real time. Mac OS 7.5.5 boots to
 the Finder, but compatibility is incomplete.
 
@@ -95,7 +98,41 @@ partition map with a 68000 driver; `Tools/prepare_scsi_disk.py` builds one.
 - Click the screen to capture the mouse; that click is not sent to the Mac.
 - **Escape** releases the mouse. Switching away from the window releases it too.
 - **Command-Q** quits the emulator; other Command combinations go to the Mac.
-- When execution stops, the last frame stays on screen and the title bar shows why.
+  The Quadra window's own shortcuts use Control-Command.
+- When execution stops, the last frame stays on screen. The Classic window's title
+  shows why; the Quadra window shows an alert for a halt.
+
+## Quadra 700 drives and the Machine menu
+
+The Quadra window's title names what is in each drive (`HD`, `HD2`, `FD`, `CD`), and
+lights at the left of the title bar show activity: green for reading, orange for
+writing, gray when idle. Instruction counts, speed and the program counter are not in
+the title: they are written every ten seconds, with media changes and the registers
+at a halt, to `~/Library/Logs/MacClassic/Quadra700.log` (**View > Show Log in
+Finder**). **View > Show Speed** puts the speed at the right of the title bar.
+
+| Machine menu | What it does |
+|---|---|
+| Insert Floppy Disk… (⌃⌘F), Recent Floppy Disks | Puts a floppy image in the drive: 400K, 800K, 720K or 1.4 MB of raw sectors, or a Disk Copy 4.2 file. Writable files are written in place and locked against other programs; read-only files appear locked to Mac OS. |
+| Eject Floppy Disk | Takes it out. Dragging the disk to the Trash in Mac OS does the same and is the safe way; the menu asks first if Mac OS still has the disk mounted. |
+| Insert CD-ROM Image… (⌃⌘D), Recent CD-ROM Images | Puts an image of a whole disc in the CD-ROM drive (SCSI ID 3). The image can hold HFS, HFS Plus or ISO 9660; Mac OS mounts what its own extensions read. System 7.5.5 reads HFS, and ISO 9660 with Foreign File Access, but not HFS Plus. |
+| Insert CD-ROM Disc | Lists the discs in optical drives connected to this Mac and reads the chosen one directly. Data discs only. |
+| Eject CD-ROM | Takes the disc or image out. |
+| Startup Hard Disk…, Second Hard Disk…, Recent Hard Disks, Remove Second Hard Disk | Changes the image at SCSI ID 0 or 1. Mac OS finds hard disks when it starts, so each of these restarts the Macintosh after asking. Images are written in place when the file is writable. |
+| Restart Macintosh (⌃⌘R) | The reset switch. Also starts the machine again after a halt or Shut Down. |
+| Turbo (⌃⌘T) | Unthrottled speed; see `--turbo`. |
+
+How the drives work:
+
+- **CD-ROM** is a SCSI drive that identifies as the Sony mechanism of an AppleCD, so
+  the Apple CD-ROM extension drives it. A disc is one data track; audio is not played.
+- **Floppy** has no SWIM chip behind it. The ROM's `.Sony` driver is replaced in memory
+  by a small driver (`Tools/FloppyDriver.c`) that reads and writes sectors through an
+  emulator port, so any system that uses the ROM driver sees an ordinary floppy drive,
+  and the ROM can start up from a floppy image. Formatting from Mac OS succeeds without
+  touching the image; low-level copy modes of Disk Copy are not supported.
+- Reading a physical disc has been tested against a disk image attached as a raw
+  device, not against an optical drive.
 
 ## Display rendering
 

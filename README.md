@@ -75,7 +75,10 @@ returns; this does not certify guest boot success (`Sources/Classic/main.swift`)
   shift clocks, timer 2 pulse counting, PB7 timer output, handshake output modes
   and input latches remain unmodelled (`Sources/MacClassicCore/VIA6522.swift:1–10`).
 - **Floppy:** idle SWIM register state and motor shutdown delay, without attached
-  drives or disk transfers (`Sources/MacClassicCore/SWIM.swift:1–25,68–104`).
+  drives or disk transfers (`Sources/MacClassicCore/SWIM.swift:1–25,68–104`). The
+  Quadra 700 instead has a floppy drive that bypasses the SWIM, a CD-ROM drive and a
+  second hard disk, all reachable from its window's Machine menu; see
+  `COMMAND_LINE.md`, "Quadra 700 drives and the Machine menu".
 
 ### Quadra 700 colour-mode compatibility
 
