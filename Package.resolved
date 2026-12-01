@@ -1,13 +1,13 @@
 {
-  "originHash" : "834970451ad42a53173e2ef310996461bafd73ba94902a48ee4f80f4780cf21f",
+  "originHash" : "2b7b3670e1ef9274dd41e5de3ef67a05915c2f553fb8ad965bb99706a3714654",
   "pins" : [
     {
       "identity" : "m68k",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/M68K.git",
       "state" : {
-        "revision" : "cb566e2f6fd5857e52ed49b7651850f586ed00ad",
-        "version" : "1.1.3"
+        "revision" : "f690e523d6ca1fc05464bef120367d691e9ef596",
+        "version" : "1.1.4"
       }
     }
   ],
