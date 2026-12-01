@@ -212,6 +212,8 @@ public struct Quadra700Bus: M68KBus {
                                                  (0x76, [0x00, 0x01, 0xFF, 0xFF, 0xFF, 0xDF]), (0x8A, [0x05])] {
             for (offset, byte) in bytes.enumerated() { rtc[pram: address + offset] = byte }
         }
+        // An external CD-ROM drive, empty until a disc is inserted.
+        scsi.cdrom = SCSICDROM()
         resetDevices()
     }
 

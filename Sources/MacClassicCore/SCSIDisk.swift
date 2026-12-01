@@ -89,7 +89,8 @@ public struct SCSIDisk: Equatable, Sendable {
     }
 
     public static func commandLength(_ opcode: UInt8) -> Int {
-        if (0xC0...0xC2).contains(opcode) { return 10 }
+        // Vendor group 6: the Desktop Import inbox on disks, Apple's commands on the CD-ROM drive.
+        if (0xC0...0xCF).contains(opcode) { return 10 }
         switch opcode >> 5 {
         case 0: return 6
         case 1, 2: return 10

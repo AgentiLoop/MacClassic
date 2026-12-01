@@ -4,13 +4,18 @@ import Foundation
 /// MAME src/devices/machine/ncr53c90.cpp (ncr53c94_device), retrieved November 28, 2026;
 /// not hardware-verified. Bus phases complete immediately: no arbitration, selection
 /// timeout, REQ/ACK timing, synchronous transfers, parity or target mode. Each SCSI ID
-/// may hold one `SCSIDisk`; the controller is always the initiator.
+/// may hold one `SCSIDisk`, and `cdromID` the CD-ROM drive; the controller is always the
+/// initiator.
 public struct NCR53C96: Equatable, Sendable {
     public enum Phase: UInt8, Sendable {
         case dataOut = 0, dataIn = 1, command = 2, status = 3, messageOut = 6, messageIn = 7
     }
 
     public private(set) var targets: [SCSIDisk?] = Array(repeating: nil, count: 8)
+    /// Apple's internal CD-ROM drives sat at ID 3.
+    public static let cdromID = 3
+    /// The CD-ROM drive, present whether or not it holds a disc; nil for no drive.
+    public var cdrom: SCSICDROM?
     private var fifo: [UInt8] = []
     private var transferCount: UInt32 = 0
     private var transferCounter: UInt32 = 0
@@ -38,7 +43,7 @@ public struct NCR53C96: Equatable, Sendable {
     public init() {}
 
     public static func == (lhs: NCR53C96, rhs: NCR53C96) -> Bool {
-        lhs.targets == rhs.targets && lhs.fifo == rhs.fifo && lhs.transferCounter == rhs.transferCounter
+        lhs.targets == rhs.targets && lhs.cdrom == rhs.cdrom && lhs.fifo == rhs.fifo && lhs.transferCounter == rhs.transferCounter
             && lhs.interruptStatus == rhs.interruptStatus && lhs.phase == rhs.phase && lhs.dataIn == rhs.dataIn
             && lhs.dataOut == rhs.dataOut && lhs.connected == rhs.connected
     }
@@ -58,6 +63,15 @@ public struct NCR53C96: Equatable, Sendable {
         targets[id] = disk
     }
 
+    /// Removes and returns the disk at `id`. The guest must not be using it.
+    @discardableResult
+    public mutating func detach(id: Int) -> SCSIDisk? {
+        defer { targets[id] = nil }
+        return targets[id]
+    }
+
+    private func hasTarget(_ id: Int) -> Bool { targets[id] != nil || (id == Self.cdromID && cdrom != nil) }
+
     public mutating func reset() {
         fifo = []
         transferCount = 0
@@ -70,6 +84,7 @@ public struct NCR53C96: Equatable, Sendable {
         dmaCommand = false
         disconnect()
         for index in targets.indices { targets[index]?.reset() }
+        cdrom?.reset()
     }
 
     private mutating func disconnect() {
@@ -148,9 +163,9 @@ public struct NCR53C96: Equatable, Sendable {
         case 0x00: break
         case 0x01: fifo = []
         case 0x02:
-            let saved = targets
+            let saved = (targets, cdrom)
             reset()
-            targets = saved
+            (targets, cdrom) = saved
         case 0x03:
             disconnect()
             if configuration[0] & 0x40 == 0 { interruptStatus |= 0x80 }
@@ -190,7 +205,7 @@ public struct NCR53C96: Equatable, Sendable {
     /// the FIFO; DMA selections fill it through `writeDMA`.
     private mutating func continuePendingSelection() throws {
         guard let selection = pendingSelection else { return }
-        guard targets[busID] != nil else {
+        guard hasTarget(busID) else {
             pendingSelection = nil
             interruptStatus |= 0x20 // selection timeout: disconnect
             return
@@ -228,10 +243,9 @@ public struct NCR53C96: Equatable, Sendable {
     }
 
     private mutating func execute(_ cdb: [UInt8]) throws {
-        guard let id = connected, var disk = targets[id] else { return }
-        let response = disk.execute(cdb)
+        guard let id = connected, hasTarget(id) else { return }
+        let response = targets[id] != nil ? targets[id]!.execute(cdb) : cdrom!.execute(cdb)
         if trace { print("SCSI CDB id=\(id) \(cdb.map { String(format: "%02X", $0) }.joined(separator: " ")) -> status \(response.status) in \(response.data.count) out \(response.dataOutCount)") }
-        targets[id] = disk
         targetStatus = response.status
         dataIn = response.data[...]
         dataOutExpected = response.dataOutCount
@@ -244,8 +258,9 @@ public struct NCR53C96: Equatable, Sendable {
         if phase == .dataOut && dataOut.count >= dataOutExpected {
             // Written in place: a copy of the target would share the image and force the
             // whole of it to be duplicated on every write.
-            guard let id = connected, targets[id] != nil else { return }
-            let response = try targets[id]!.completeWrite(Array(dataOut.prefix(dataOutExpected)))
+            guard let id = connected, hasTarget(id) else { return }
+            let written = Array(dataOut.prefix(dataOutExpected))
+            let response = targets[id] != nil ? try targets[id]!.completeWrite(written) : cdrom!.completeWrite(written)
             targetStatus = response.status
             dataOut = []
             phase = .status
