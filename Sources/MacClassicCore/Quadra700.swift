@@ -106,9 +106,27 @@ public struct Quadra700 {
         if level != 0 { try cpu.interrupt(level: level, memory: &bus) }
     }
 
-    /// Executes a bounded slice while retaining exclusive access to the machine.
+    /// Executes a bounded slice while retaining exclusive access to the machine. The same
+    /// as that many `step` calls: the CPU runs in batches that end at the next device
+    /// tick, or early when an instruction touched a device or changed the interrupt mask,
+    /// the only things that can change which interrupt is presented.
     public mutating func run(instructions: Int) throws {
-        for _ in 0..<instructions { try step() }
+        var remaining = instructions
+        let perTick = UInt64(Self.instructionsPerVIATick)
+        while remaining > 0 {
+            let untilTick = perTick - executedInstructions % perTick
+            let untilFrame = Self.instructionsPerFrame - executedInstructions % Self.instructionsPerFrame
+            var done = 0
+            bus.needsAttention = false
+            defer { executedInstructions &+= UInt64(done) }
+            try cpu.run(memory: &bus, instructions: Int(min(UInt64(remaining), untilTick, untilFrame)), executed: &done)
+            remaining -= done
+            let now = executedInstructions &+ UInt64(done)
+            if now % perTick == 0 { bus.tickVIAs() }
+            if now % Self.instructionsPerFrame == 0 { bus.frameTick() }
+            let level = bus.via2.interruptRequested ? 2 : bus.via1.interruptRequested ? 1 : 0
+            if level != 0 { try cpu.interrupt(level: level, memory: &bus) }
+        }
     }
 }
 
@@ -137,6 +155,8 @@ public struct Quadra700Bus: M68KBus {
     static let traceFaults = ProcessInfo.processInfo.environment["MACCLASSIC_FAULT_TRACE"] != nil
     /// Number of bus errors signalled so far (diagnostic).
     public private(set) var faultCount = 0
+    /// Set by every device access (anything but RAM, ROM and VRAM): see `M68KBus`.
+    public var needsAttention = false
     /// Bank A: 4 MiB soldered. Bank B: four 8 MiB SIMMs. Each bank decodes a 64 MiB
     /// window (Quadra 900 Developer Note: "Each bank of main RAM occupies 64 MB of
     /// physical address space") and, as an assumption, repeats its contents across it.
@@ -223,6 +243,7 @@ public struct Quadra700Bus: M68KBus {
     }
 
     private mutating func readIO(at address: UInt32) throws -> UInt8 {
+        needsAttention = true
         guard address < 0x5100_0000 else { return 0 }
         let offset = address & 0x3_FFFF
         switch offset {
@@ -252,6 +273,7 @@ public struct Quadra700Bus: M68KBus {
     }
 
     private mutating func writeIO(_ value: UInt8, at address: UInt32) throws {
+        needsAttention = true
         guard address < 0x5100_0000 else { return }
         let offset = address & 0x3_FFFF
         switch offset {
@@ -294,6 +316,7 @@ public struct Quadra700Bus: M68KBus {
     private mutating func videoRead(_ address: UInt32) -> UInt8? {
         if address >= DAFB.vramBase && address < DAFB.vramBase + UInt32(video.vramCapacity) { return video.readVRAM(Int(address - DAFB.vramBase)) }
         if address >= DAFB.registerBase && address < DAFB.registerBase + 0x400 {
+            needsAttention = true
             video.scsiDRQ[0] = scsi.dmaRequested
             defer { updateVideoInterrupt() }
             return video.read(Int(address - DAFB.registerBase))
@@ -307,6 +330,7 @@ public struct Quadra700Bus: M68KBus {
             return true
         }
         if address >= DAFB.registerBase && address < DAFB.registerBase + 0x400 {
+            needsAttention = true
             video.write(value, to: Int(address - DAFB.registerBase))
             updateVideoInterrupt()
             return true
@@ -363,7 +387,14 @@ public struct Quadra700Bus: M68KBus {
         return 0
     }
 
+    /// RAM as the guest sees it once the banks are contiguous and the ROM overlay is off:
+    /// the common case, answered without the full decode.
+    @inline(__always) private func isPlainRAM(_ address: UInt32, size: Int) -> Bool {
+        mcu.contiguous && (!overlayEnabled || address >= UInt32(Self.romSize)) && address <= UInt32(Self.ramSize - size)
+    }
+
     public mutating func readByte(at address: UInt32) throws -> UInt8 {
+        if isPlainRAM(address, size: 1) { return ram.withUnsafeBufferPointer { $0[Int(address)] } }
         if (0x4000_0000..<0x5000_0000).contains(address) {
             overlayEnabled = false
             return rom[Int(address & 0x000F_FFFF)]
@@ -380,6 +411,10 @@ public struct Quadra700Bus: M68KBus {
     }
 
     public mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
+        if isPlainRAM(address, size: 1) {
+            ram.withUnsafeMutableBufferPointer { $0[Int(address)] = value }
+            return
+        }
         if (0x4000_0000..<0x5000_0000).contains(address) { return }
         if Self.ioRange.contains(address) { return try writeIO(value, at: address) }
         if videoWrite(value, address) { return }
@@ -396,10 +431,8 @@ public struct Quadra700Bus: M68KBus {
 
     /// VIA word reads return the register on both lanes; a word write reaches it once.
     public mutating func readWord(at address: UInt32) throws -> UInt16 {
-        if mcu.contiguous, !overlayEnabled || address >= UInt32(Self.romSize),
-           address <= UInt32(Self.ramSize - 2) {
-            let i = Int(address)
-            return UInt16(ram[i]) << 8 | UInt16(ram[i + 1])
+        if isPlainRAM(address, size: 2) {
+            return ram.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: Int(address), as: UInt16.self) }.bigEndian
         }
         if (0x4000_0000..<0x5000_0000).contains(address), address & 0xFFFFF <= 0xFFFFE {
             overlayEnabled = false
@@ -415,11 +448,8 @@ public struct Quadra700Bus: M68KBus {
     }
 
     public mutating func readLong(at address: UInt32) throws -> UInt32 {
-        if mcu.contiguous, !overlayEnabled || address >= UInt32(Self.romSize),
-           address <= UInt32(Self.ramSize - 4) {
-            let i = Int(address)
-            return UInt32(ram[i]) << 24 | UInt32(ram[i + 1]) << 16
-                | UInt32(ram[i + 2]) << 8 | UInt32(ram[i + 3])
+        if isPlainRAM(address, size: 4) {
+            return ram.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: Int(address), as: UInt32.self) }.bigEndian
         }
         if (0x4000_0000..<0x5000_0000).contains(address), address & 0xFFFFF <= 0xFFFFC {
             overlayEnabled = false
@@ -432,11 +462,8 @@ public struct Quadra700Bus: M68KBus {
     }
 
     public mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
-        if mcu.contiguous, !overlayEnabled || address >= UInt32(Self.romSize),
-           address <= UInt32(Self.ramSize - 2) {
-            let i = Int(address)
-            ram[i] = UInt8(value >> 8)
-            ram[i + 1] = UInt8(truncatingIfNeeded: value)
+        if isPlainRAM(address, size: 2) {
+            ram.withUnsafeMutableBytes { $0.storeBytes(of: value.bigEndian, toByteOffset: Int(address), as: UInt16.self) }
             return
         }
         if Self.ioRange.contains(address) && address & 0x3_FFFF < 0x4000 && address < 0x5100_0000 {
@@ -447,13 +474,8 @@ public struct Quadra700Bus: M68KBus {
     }
 
     public mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
-        if mcu.contiguous, !overlayEnabled || address >= UInt32(Self.romSize),
-           address <= UInt32(Self.ramSize - 4) {
-            let i = Int(address)
-            ram[i] = UInt8(value >> 24)
-            ram[i + 1] = UInt8(truncatingIfNeeded: value >> 16)
-            ram[i + 2] = UInt8(truncatingIfNeeded: value >> 8)
-            ram[i + 3] = UInt8(truncatingIfNeeded: value)
+        if isPlainRAM(address, size: 4) {
+            ram.withUnsafeMutableBytes { $0.storeBytes(of: value.bigEndian, toByteOffset: Int(address), as: UInt32.self) }
             return
         }
         try writeWord(UInt16(value >> 16), at: address)
