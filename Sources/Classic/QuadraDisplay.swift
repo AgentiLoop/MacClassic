@@ -120,6 +120,9 @@ private final class QuadraEmulator: @unchecked Sendable {
     private let limit: UInt64?
     private let lock = NSLock()
     private var running = true
+    /// Run as fast as the host allows instead of at the emulated rate. Guest clocks and
+    /// timers then run fast too, and sound is dropped.
+    private var turbo: Bool
     private let worker = DispatchGroup()
     private var inputs: [Input] = []
     private var audioChunks: [[Float]] = []
@@ -129,9 +132,15 @@ private final class QuadraEmulator: @unchecked Sendable {
     private var finishReason: String?
     private(set) var recent: [UInt32] = []
 
-    init(machine: Quadra700, limit: UInt64?) {
+    init(machine: Quadra700, limit: UInt64?, turbo: Bool) {
         self.machine = machine
         self.limit = limit
+        self.turbo = turbo
+    }
+
+    var isTurbo: Bool {
+        get { lock.withLock { turbo } }
+        set { lock.withLock { turbo = newValue } }
     }
 
     func start() {
@@ -165,14 +174,17 @@ private final class QuadraEmulator: @unchecked Sendable {
         var clockOrigin = ProcessInfo.processInfo.systemUptime
         var instructionOrigin = machine.executedInstructions
         var reason = "stopped"
+        var wasTurbo = false
+        var lastTurboFrame = 0.0
         do {
             while true {
-                let pending: [Input]? = lock.withLock {
+                let state: (inputs: [Input], turbo: Bool)? = lock.withLock {
                     guard running else { return nil }
                     defer { inputs.removeAll(keepingCapacity: true) }
-                    return inputs
+                    return (inputs, turbo)
                 }
-                guard let pending else { break }
+                guard let state else { break }
+                let pending = state.inputs
                 for input in pending {
                     switch input {
                     case .key(let code, let down): machine.bus.adb.key(code, down: down)
@@ -181,6 +193,12 @@ private final class QuadraEmulator: @unchecked Sendable {
                     }
                 }
                 let now = ProcessInfo.processInfo.systemUptime
+                if state.turbo || wasTurbo {
+                    // Unpaced: restart the pacing clock here, for when turbo ends.
+                    instructionOrigin = machine.executedInstructions
+                    clockOrigin = now
+                    wasTurbo = state.turbo
+                }
                 var target = instructionOrigin + UInt64(max(0, now - clockOrigin) * rate)
                 // Do not accumulate unbounded catch-up work after a host pause or debugger stop.
                 if target > machine.executedInstructions + 600_000 {
@@ -193,7 +211,7 @@ private final class QuadraEmulator: @unchecked Sendable {
                 // instead of executing the handful of instructions that have just become due.
                 let untilAudio = Quadra700.instructionsPerFrame - machine.executedInstructions % Quadra700.instructionsPerFrame
                 let count = min(20_000, untilAudio, (limit ?? .max) - machine.executedInstructions)
-                if machine.executedInstructions + count > target {
+                if !state.turbo && machine.executedInstructions + count > target {
                     Thread.sleep(forTimeInterval: min(0.002, Double(machine.executedInstructions + count - target) / rate))
                     continue
                 }
@@ -211,10 +229,18 @@ private final class QuadraEmulator: @unchecked Sendable {
                     break
                 }
                 let frameEnd = machine.executedInstructions % Quadra700.instructionsPerFrame == 0
-                let audio = frameEnd ? machine.bus.easc.drainSpeakerAudio() : []
+                var audio = frameEnd ? machine.bus.easc.drainSpeakerAudio() : []
                 // Capture pixels, palette and mode together at the guest frame boundary.
                 // Copy only the scanout range, never retain the machine's entire COW VRAM.
-                let frame = frameEnd ? PackedFramebuffer(machine.bus.video) : nil
+                // In turbo, guest frames outnumber host frames: show one per 1/60 s and
+                // drop the sound, which would arrive faster than it can be played.
+                var capture = frameEnd
+                if state.turbo && frameEnd {
+                    audio = []
+                    capture = now - lastTurboFrame >= 1.0 / 60
+                    if capture { lastTurboFrame = now }
+                }
+                let frame = capture ? PackedFramebuffer(machine.bus.video) : nil
                 lock.withLock {
                     // Bounded if the main thread stalls; ClassicAudio drops excess anyway.
                     if !audio.isEmpty && audioChunks.count < 16 { audioChunks.append(audio) }
@@ -251,9 +277,11 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                   backing: .buffered, defer: false)
     private var nextTitle = 0.0
     private var checkingQuit = false
+    private let turboItem = NSMenuItem(title: "Turbo", action: #selector(toggleTurbo), keyEquivalent: "t")
+    private var lastStatus = (time: 0.0, instructions: UInt64(0))
 
-    init(machine: Quadra700, limit: Int, snapshot: String?) {
-        emulator = QuadraEmulator(machine: machine, limit: limit == 0 ? nil : UInt64(limit))
+    init(machine: Quadra700, limit: Int, snapshot: String?, turbo: Bool = false) {
+        emulator = QuadraEmulator(machine: machine, limit: limit == 0 ? nil : UInt64(limit), turbo: turbo)
         unlimited = limit == 0
         self.snapshot = snapshot
         super.init()
@@ -267,6 +295,14 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         appMenu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.submenu = appMenu
         menu.addItem(item)
+        // Control-Command-T, so that Command-T still reaches the guest.
+        let machineItem = NSMenuItem(), machineMenu = NSMenu(title: "Machine")
+        turboItem.keyEquivalentModifierMask = [.control, .command]
+        turboItem.target = self
+        turboItem.state = emulator.isTurbo ? .on : .off
+        machineMenu.addItem(turboItem)
+        machineItem.submenu = machineMenu
+        menu.addItem(machineItem)
         app.mainMenu = menu
         let emulator = emulator
         imageView.desktopTransfer = emulator.machine.bus.scsi.targets[0]?.desktopTransfer
@@ -293,6 +329,12 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         app.run()
     }
 
+    @objc private func toggleTurbo() {
+        emulator.isTurbo.toggle()
+        turboItem.state = emulator.isTurbo ? .on : .off
+        nextTitle = 0
+    }
+
     @objc private func tick() {
         guard !checkingQuit else { return }
         let output = emulator.collect()
@@ -303,7 +345,12 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         if now >= nextTitle {
             nextTitle = now + 1
-            window.title = "Quadra 700 — \(output.instructions / 1_000_000)M instructions\(unlimited ? " (unlimited)" : ""), PC $\(hex(output.pc))"
+            // The speed over the last second, in millions of instructions a second.
+            let elapsed = now - lastStatus.time
+            let speed = lastStatus.time > 0 && elapsed > 0 && output.instructions >= lastStatus.instructions
+                ? String(format: ", %.1f MIPS", Double(output.instructions - lastStatus.instructions) / elapsed / 1e6) : ""
+            lastStatus = (now, output.instructions)
+            window.title = "Quadra 700 — \(output.instructions / 1_000_000)M instructions\(unlimited ? " (unlimited)" : "")\(speed)\(emulator.isTurbo ? ", turbo" : ""), PC $\(hex(output.pc))"
         }
     }
 

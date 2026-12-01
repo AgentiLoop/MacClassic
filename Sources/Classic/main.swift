@@ -30,6 +30,7 @@ var writableDisk = false
 var machineName = "classic"
 var resolution: String?
 var maximumColors: Quadra700.MaximumColors?
+var turbo = false
 var index = 0
 while index < arguments.count {
     switch arguments[index] {
@@ -41,6 +42,7 @@ while index < arguments.count {
         }
         machineName = arguments[index]
     case "--display": display = true
+    case "--turbo": turbo = true
     case "--thousands", "--millions":
         guard maximumColors == nil else {
             print("Choose only one of --thousands or --millions.")
@@ -83,7 +85,7 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: Classic <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--snapshot path.png]")
+    print("Usage: Classic <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--turbo (Quadra --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]")
     exit(2)
 }
 let defaultLimit = machineName == "quadra700" && display ? "0" : "100000"
@@ -95,6 +97,11 @@ guard let limit = Int(positional.count == 2 ? positional[1] : defaultLimit),
 
 if maximumColors != nil && (machineName != "quadra700" || resolution != "1024x768") {
     print("--thousands and --millions require --machine quadra700 --resolution 1024x768.")
+    exit(2)
+}
+
+if turbo && (machineName != "quadra700" || !display) {
+    print("--turbo requires --machine quadra700 --display.")
     exit(2)
 }
 
@@ -121,7 +128,7 @@ if machineName == "quadra700" {
         print("Experimental Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes. Not bootable yet.")
         print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
         if display {
-            MainActor.assumeIsolated { QuadraDisplay(machine: machine, limit: limit, snapshot: snapshot).run() }
+            MainActor.assumeIsolated { QuadraDisplay(machine: machine, limit: limit, snapshot: snapshot, turbo: turbo).run() }
             exit(0)
         }
         var recentPCs: [UInt32] = []
