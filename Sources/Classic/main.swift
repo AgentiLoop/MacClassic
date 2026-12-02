@@ -31,7 +31,7 @@ var machineName = "classic"
 var resolution: String?
 var maximumColors: Quadra700.MaximumColors?
 var turbo = false
-var floppyPath: String?
+var floppyPaths = [String?](repeating: nil, count: FloppyPort.driveCount)
 var cdPath: String?
 var secondDiskPath: String?
 var index = 0
@@ -71,14 +71,15 @@ while index < arguments.count {
             exit(2)
         }
         diskPath = arguments[index]
-    case "--floppy", "--cd", "--second-disk":
+    case "--floppy", "--floppy2", "--cd", "--second-disk":
         let option = arguments[index]
         index += 1
         guard index < arguments.count, !arguments[index].hasPrefix("--") else {
             print("\(option) requires an image path.")
             exit(2)
         }
-        if option == "--floppy" { floppyPath = arguments[index] }
+        if option == "--floppy" { floppyPaths[0] = arguments[index] }
+        else if option == "--floppy2" { floppyPaths[1] = arguments[index] }
         else if option == "--cd" { cdPath = arguments[index] }
         else { secondDiskPath = arguments[index] }
     case "--snapshot":
@@ -98,7 +99,7 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: Classic <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--cd image] [--second-disk image] (Quadra) [--turbo (Quadra --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]")
+    print("Usage: Classic <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] (Quadra) [--turbo (Quadra --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]")
     exit(2)
 }
 let defaultLimit = machineName == "quadra700" && display ? "0" : "100000"
@@ -113,8 +114,8 @@ if maximumColors != nil && (machineName != "quadra700" || resolution != "1024x76
     exit(2)
 }
 
-if (floppyPath != nil || cdPath != nil || secondDiskPath != nil) && machineName != "quadra700" {
-    print("--floppy, --cd and --second-disk require --machine quadra700.")
+if (floppyPaths.contains { $0 != nil } || cdPath != nil || secondDiskPath != nil) && machineName != "quadra700" {
+    print("--floppy, --floppy2, --cd and --second-disk require --machine quadra700.")
     exit(2)
 }
 
@@ -159,16 +160,17 @@ if machineName == "quadra700" {
             media.cd = url.lastPathComponent
             print("CD-ROM (SCSI ID \(NCR53C96.cdromID)): \(cdPath)")
         }
-        if let floppyPath {
+        for (drive, path) in floppyPaths.enumerated() {
+            guard let path else { continue }
             guard machine.bus.hasFloppyDrive else {
-                print("This ROM has no .Sony driver to replace, so there is no floppy drive.")
+                print("This ROM has no .Sony driver to replace, so there are no floppy drives.")
                 exit(2)
             }
-            let url = URL(fileURLWithPath: floppyPath)
+            let url = URL(fileURLWithPath: path)
             let disk = try FloppyDisk(url: url)
-            machine.bus.floppy.insert(disk)
-            media.floppy = url
-            print("Floppy disk\(disk.locked ? " (locked)" : ""): \(floppyPath)")
+            machine.bus.floppies[drive].insert(disk)
+            media.floppies[drive] = url
+            print("Floppy drive \(drive + 1)\(disk.locked ? " (locked)" : ""): \(path)")
         }
         print("Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes.")
         print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")

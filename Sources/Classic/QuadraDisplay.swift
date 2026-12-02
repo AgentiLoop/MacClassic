@@ -133,10 +133,12 @@ final class QuadraEmulator: @unchecked Sendable {
             var read = 0
             var written = 0
         }
-        var boot = Activity(), second = Activity(), floppy = Activity(), cd = Activity()
+        var boot = Activity(), second = Activity(), cd = Activity()
+        /// One for each floppy drive.
+        var floppies = [Activity](repeating: Activity(), count: FloppyPort.driveCount)
         var hasFloppyDrive = false
-        /// Mac OS has the floppy mounted, or the CD locked in.
-        var floppyHeld = false, cdHeld = false
+        /// Mac OS has the floppy in that drive mounted, or the CD locked in.
+        var floppyHeld = [Bool](repeating: false, count: FloppyPort.driveCount), cdHeld = false
         /// No writable hard disk is mounted or dirty, as far as its volume flags say.
         var disksClean = true
 
@@ -148,10 +150,9 @@ final class QuadraEmulator: @unchecked Sendable {
             }
             boot = disk(0)
             second = disk(1)
-            floppy = Activity(present: machine.bus.floppy.disk != nil, read: machine.bus.floppy.sectorsRead,
-                              written: machine.bus.floppy.sectorsWritten)
+            floppies = machine.bus.floppies.map { Activity(present: $0.disk != nil, read: $0.sectorsRead, written: $0.sectorsWritten) }
             hasFloppyDrive = machine.bus.hasFloppyDrive
-            floppyHeld = machine.bus.floppy.heldByGuest
+            floppyHeld = machine.bus.floppies.map(\.heldByGuest)
             if let drive = machine.bus.scsi.cdrom {
                 cd = Activity(present: drive.media != nil, read: drive.bytesRead, written: 0)
                 cdHeld = drive.removalPrevented
@@ -362,7 +363,8 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     struct Media {
         var boot: URL?
         var second: URL?
-        var floppy: URL?
+        /// One for each floppy drive.
+        var floppies = [URL?](repeating: nil, count: FloppyPort.driveCount)
         var cd: String?
     }
 
@@ -379,16 +381,18 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var drives = QuadraEmulator.Drives()
     /// The emulator's status has shown the disk that the host put in; until then a
     /// status without it is only out of date, not an eject by Mac OS.
-    var floppySeen = true, cdSeen = true
+    var floppySeen = [Bool](repeating: true, count: FloppyPort.driveCount), cdSeen = true
     /// Why execution ended; nil while the machine runs.
     private(set) var stopped: String?
     private var checkingQuit = false
     let turboItem = NSMenuItem(title: "Turbo", action: #selector(toggleTurbo), keyEquivalent: "t")
     let speedItem = NSMenuItem(title: "Show Speed", action: #selector(toggleSpeed), keyEquivalent: "")
     let discMenu = NSMenu(title: "Insert CD-ROM Disc")
-    /// Submenus of images used before, by the UserDefaults key that holds their paths.
-    let recentMenus = ["RecentFloppyDisks": NSMenu(title: "Recent Floppy Disks"), "RecentCDImages": NSMenu(title: "Recent CD-ROM Images"),
-                       "RecentHardDisks": NSMenu(title: "Recent Hard Disks")]
+    /// Submenus of images used before, with the UserDefaults key that holds their paths
+    /// and, for floppy disks, the drive the submenu inserts into.
+    let recentMenus: [(key: String, drive: Int, menu: NSMenu)] =
+        (0..<FloppyPort.driveCount).map { ("RecentFloppyDisks", $0, NSMenu(title: "Recent Disks")) }
+        + [("RecentCDImages", 0, NSMenu(title: "Recent CD-ROM Images")), ("RecentHardDisks", 0, NSMenu(title: "Recent Hard Disks"))]
     private var showSpeed = UserDefaults.standard.bool(forKey: "ShowSpeed")
     private var nextStatus = 0.0, nextLogLine = 0.0
     private var lastStatus = (time: 0.0, instructions: UInt64(0))
@@ -398,8 +402,8 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Activity lights at the left of the title bar: green while a drive reads, orange while
     /// it writes, gray when idle. The second hard disk has one only while attached, the
-    /// floppy drive only when the ROM carries its driver.
-    private static let lightNames = ["HD", "HD2", "FD", "CD"]
+    /// floppy drives only when the ROM carries their driver.
+    private static let lightNames = ["HD", "HD2", "FD1", "FD2", "CD"]
     private let lightDots = lightNames.map { _ -> NSView in
         let dot = NSView(frame: NSRect(x: 0, y: 8, width: 12, height: 12))
         dot.wantsLayer = true
@@ -414,11 +418,11 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return label
     }
     private let lightBox = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 28))
-    private var lightShown: [Bool?] = [nil, nil, nil, nil]
-    private var lightState = [NSColor?](repeating: nil, count: 4)
-    private var lightCounts = [(read: Int, written: Int)](repeating: (0, 0), count: 4)
-    private var lightTicks = [Int](repeating: 0, count: 4)
-    private var lightWriting = [Bool](repeating: false, count: 4)
+    private var lightShown = [Bool?](repeating: nil, count: lightNames.count)
+    private var lightState = [NSColor?](repeating: nil, count: lightNames.count)
+    private var lightCounts = [(read: Int, written: Int)](repeating: (0, 0), count: lightNames.count)
+    private var lightTicks = [Int](repeating: 0, count: lightNames.count)
+    private var lightWriting = [Bool](repeating: false, count: lightNames.count)
     /// Top right of the title bar when View > Show Speed is on.
     private let speedLabel: NSTextField = {
         let label = NSTextField(labelWithString: "")
@@ -494,7 +498,9 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var parts = ["Quadra 700"]
         if let boot = media.boot { parts.append("HD: " + boot.lastPathComponent) }
         if let second = media.second { parts.append("HD2: " + second.lastPathComponent) }
-        if drives.hasFloppyDrive { parts.append("FD: " + (media.floppy?.lastPathComponent ?? "empty")) }
+        if drives.hasFloppyDrive {
+            for (drive, floppy) in media.floppies.enumerated() { parts.append("FD\(drive + 1): " + (floppy?.lastPathComponent ?? "empty")) }
+        }
         parts.append("CD: " + (media.cd ?? "empty"))
         if emulator.isTurbo { parts.append("Turbo") }
         if let stopped { parts.append(Self.summary(of: stopped)) }
@@ -509,10 +515,10 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateLights() {
-        let activity = [drives.boot, drives.second, drives.floppy, drives.cd]
-        let shown = [drives.boot.present, drives.second.present, drives.hasFloppyDrive, true]
+        let activity = [drives.boot, drives.second] + drives.floppies + [drives.cd]
+        let shown = [drives.boot.present, drives.second.present] + drives.floppies.map { _ in drives.hasFloppyDrive } + [true]
         var relayout = false
-        for index in 0..<4 {
+        for index in activity.indices {
             if lightShown[index] != shown[index] {
                 lightShown[index] = shown[index]
                 lightDots[index].isHidden = !shown[index]
@@ -541,7 +547,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if relayout {
             var x: CGFloat = 6
-            for index in 0..<4 where shown[index] {
+            for index in shown.indices where shown[index] {
                 lightDots[index].frame.origin.x = x
                 lightLabels[index].frame.origin = NSPoint(x: x + 15, y: 7)
                 x += 15 + lightLabels[index].frame.width + 8
@@ -580,10 +586,12 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Mac OS ejected a disk (dragged to the Trash, Put Away, Eject Disk): the drive is empty.
     private func noticeEjects() {
         var changed = false
-        if drives.floppy.present { floppySeen = true } else if floppySeen, let floppy = media.floppy {
-            log.write("Floppy disk ejected by Mac OS: \(floppy.path)")
-            media.floppy = nil
-            changed = true
+        for drive in media.floppies.indices {
+            if drives.floppies[drive].present { floppySeen[drive] = true } else if floppySeen[drive], let floppy = media.floppies[drive] {
+                log.write("Floppy disk in drive \(drive + 1) ejected by Mac OS: \(floppy.path)")
+                media.floppies[drive] = nil
+                changed = true
+            }
         }
         if drives.cd.present { cdSeen = true } else if cdSeen, let cd = media.cd {
             log.write("CD-ROM ejected by Mac OS: \(cd)")
@@ -677,7 +685,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let machine = emulator.machine
         let disks = machine.bus.scsi.targets.compactMap { $0 }
-        let floppyMounted = machine.bus.floppy.heldByGuest && machine.bus.floppy.disk?.locked == false
+        let floppyMounted = machine.bus.floppies.contains { $0.heldByGuest && $0.disk?.locked == false }
         var force = false
         if !disks.allSatisfy({ $0.canEject }) || floppyMounted {
             let alert = NSAlert()
@@ -695,7 +703,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for disk in disks { try disk.eject(force: force) }
             // The machine is stopped, so this runs here: closes the floppy and CD images.
             emulator.perform { machine in
-                machine.bus.floppy.eject()
+                for drive in machine.bus.floppies.indices { machine.bus.floppies[drive].eject() }
                 machine.bus.scsi.cdrom?.eject()
             }
             timer?.invalidate()

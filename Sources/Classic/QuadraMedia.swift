@@ -1,8 +1,9 @@
 import AppKit
 import MacClassicCore
 
-/// The Quadra window's menus and what they do to the drives: floppy disks, CD-ROM images
-/// and discs, the two hard disks, restart. Host shortcuts use Control-Command, because a
+/// The Quadra window's menus and what they do to the drives: the two floppy drives, CD-ROM
+/// images and discs, the two hard disks, restart. Floppy menu items carry their drive (0 or
+/// 1) in `tag`. Host shortcuts use Control-Command, because a
 /// plain Command key belongs to Mac OS in the window.
 extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
     func buildMenu() {
@@ -25,21 +26,31 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
         let discs = item("Insert CD-ROM Disc", nil)
         discMenu.delegate = self
         discs.submenu = discMenu
-        func recent(_ key: String) -> NSMenuItem {
-            let menu = recentMenus[key]!
+        func recent(_ key: String, drive: Int = 0) -> NSMenuItem {
+            let menu = recentMenus.first { $0.key == key && $0.drive == drive }!.menu
             menu.delegate = self
             let item = item(menu.title, nil)
             item.submenu = menu
             return item
         }
+        /// Drive 1 inserts with Control-Command-F, drive 2 with Shift as well.
+        func floppyDrive(_ drive: Int) -> NSMenuItem {
+            let menu = NSMenu(title: "Floppy Drive \(drive + 1)")
+            for entry in [item("New Disk…", #selector(newFloppy(_:))), item("Insert Disk…", #selector(chooseFloppy(_:)), drive == 0 ? "f" : "F"),
+                          recent("RecentFloppyDisks", drive: drive), item("Eject", #selector(ejectFloppy(_:)))] {
+                entry.tag = drive
+                menu.addItem(entry)
+            }
+            let parent = item(menu.title, nil)
+            parent.submenu = menu
+            return parent
+        }
         turboItem.keyEquivalentModifierMask = [.control, .command]
         turboItem.target = self
         turboItem.state = emulator.isTurbo ? .on : .off
         add("Machine", [
-            item("New Floppy Disk…", #selector(newFloppy)),
-            item("Insert Floppy Disk…", #selector(chooseFloppy), "f"),
-            recent("RecentFloppyDisks"),
-            item("Eject Floppy Disk", #selector(ejectFloppy)),
+            floppyDrive(0),
+            floppyDrive(1),
             .separator(),
             item("Insert CD-ROM Image…", #selector(chooseCDImage), "d"),
             recent("RecentCDImages"),
@@ -63,8 +74,8 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
-        case #selector(chooseFloppy), #selector(newFloppy): return drives.hasFloppyDrive
-        case #selector(ejectFloppy): return media.floppy != nil
+        case #selector(chooseFloppy(_:)), #selector(newFloppy(_:)), #selector(insertRecentFloppy(_:)): return drives.hasFloppyDrive
+        case #selector(ejectFloppy(_:)): return media.floppies[menuItem.tag] != nil
         case #selector(ejectCD): return media.cd != nil
         case #selector(removeSecondDisk): return media.second != nil
         default: return true
@@ -79,7 +90,9 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
         UserDefaults.standard.set(Array(paths.prefix(8)), forKey: key)
     }
 
-    @objc func insertRecentFloppy(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { insertFloppy(url) } }
+    @objc func insertRecentFloppy(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { insertFloppy(url, drive: sender.tag) }
+    }
     @objc func insertRecentCD(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { insertCD(url, name: url.lastPathComponent) } }
     @objc func startUpFromRecent(_ sender: NSMenuItem) {
         if let url = sender.representedObject as? URL { changeDisk(id: 0, to: url, what: "Start up from \(url.lastPathComponent)") }
@@ -91,7 +104,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
     /// Insert CD-ROM Disc lists the discs in this Mac's optical drives when it opens; the
     /// Recent menus list the images used before that still exist.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        if let key = recentMenus.first(where: { $0.value === menu })?.key {
+        if let (key, drive, _) = recentMenus.first(where: { $0.menu === menu }) {
             menu.removeAllItems()
             let urls = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { FileManager.default.fileExists(atPath: $0) }
                 .map { URL(fileURLWithPath: $0) }
@@ -109,6 +122,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
                     entry.submenu = places
                 } else {
                     entry.action = key == "RecentFloppyDisks" ? #selector(insertRecentFloppy(_:)) : #selector(insertRecentCD(_:))
+                    entry.tag = drive
                     entry.target = self
                     entry.representedObject = url
                 }
@@ -203,7 +217,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
                 return nil
             }
         }
-        let inUse = [media.boot, media.second, media.floppy].compactMap { $0?.standardizedFileURL.path }
+        let inUse = ([media.boot, media.second] + media.floppies).compactMap { $0?.standardizedFileURL.path }
         guard !inUse.contains(url.standardizedFileURL.path) else {
             alert("\(url.lastPathComponent) is in a drive", "A new disk cannot replace an image the Macintosh is using.")
             return nil
@@ -215,16 +229,18 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
         return (url, name.stringValue, sizes[size.indexOfSelectedItem].value)
     }
 
-    /// Creates a formatted floppy disk image and puts it in the drive.
-    @objc func newFloppy() {
+    /// Creates a formatted floppy disk image and puts it in the sender's drive.
+    @objc func newFloppy(_ sender: NSMenuItem) {
+        let drive = sender.tag
         // Asked first, so that no image is left behind by a change of mind.
-        guard mayReplaceFloppy(), let new = askForNewDisk(title: "New Floppy Disk", message: "Creates an empty floppy disk image, formatted for Mac OS, and inserts it.",
+        guard mayReplaceFloppy(drive), let new = askForNewDisk(title: "New Floppy Disk",
+                                      message: "Creates an empty floppy disk image, formatted for Mac OS, and inserts it in floppy drive \(drive + 1).",
                                       file: "New Floppy", volume: "New Floppy",
                                       sizes: [("1.4 MB (high density)", 2880), ("800K (double-sided)", 1600)], selected: 0) else { return }
         do {
             try Data(HFSFormat.emptyVolume(named: new.name, sectors: new.size)).write(to: new.url, options: .atomic)
             log.write("New floppy disk “\(new.name)”, \(new.size / 2) K: \(new.url.path)")
-            insertFloppy(new.url, confirmed: true)
+            insertFloppy(new.url, drive: drive, confirmed: true)
         } catch {
             alert("The floppy disk image could not be created", error.localizedDescription)
         }
@@ -257,21 +273,28 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
 
     // MARK: Floppy
 
-    @objc func chooseFloppy() {
-        if let url = choose("Insert Floppy Disk", "A floppy disk image: 400K, 800K, 720K or 1.4 MB of sectors (.img, .dsk, .image), or a Disk Copy 4.2 file.") {
-            insertFloppy(url)
+    @objc func chooseFloppy(_ sender: NSMenuItem) {
+        if let url = choose("Insert Floppy Disk in Drive \(sender.tag + 1)",
+                            "A floppy disk image: 400K, 800K, 720K or 1.4 MB of sectors (.img, .dsk, .image), or a Disk Copy 4.2 file.") {
+            insertFloppy(url, drive: sender.tag)
         }
     }
 
-    /// The user agrees to lose the floppy disk Mac OS has mounted, or there is none.
-    private func mayReplaceFloppy() -> Bool {
-        !drives.floppyHeld || confirm("Mac OS is using the floppy disk in the drive",
+    /// The user agrees to lose the floppy disk Mac OS has mounted in that drive, or there is none.
+    private func mayReplaceFloppy(_ drive: Int) -> Bool {
+        !drives.floppyHeld[drive] || confirm("Mac OS is using the floppy disk in drive \(drive + 1)",
                                             "Replacing it now is like pulling a disk out of the drive: Mac OS may ask for it back, and changes it has not written are lost. Drag the disk to the Trash in Mac OS first.",
                                             button: "Replace Anyway")
     }
 
-    func insertFloppy(_ url: URL, confirmed: Bool = false) {
-        guard confirmed || mayReplaceFloppy() else { return }
+    func insertFloppy(_ url: URL, drive: Int, confirmed: Bool = false) {
+        // One image cannot be two disks.
+        if let other = media.floppies.indices.first(where: {
+            $0 != drive && media.floppies[$0]?.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path
+        }) {
+            return alert("\(url.lastPathComponent) is in floppy drive \(other + 1)", "Eject it there first.")
+        }
+        guard confirmed || mayReplaceFloppy(drive) else { return }
         do {
             let disk = try FloppyDisk(url: url)
             guard disk.blockCount <= 5760 else {
@@ -279,24 +302,25 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
                 return alert("This image is too large for a floppy disk",
                              "\(url.lastPathComponent) holds \(disk.blockCount / 2) K. Attach a hard disk image with Machine > Second Hard Disk, or a CD-ROM image with Machine > Insert CD-ROM Image.")
             }
-            emulator.perform { $0.bus.floppy.insert(disk) }
-            media.floppy = url
-            floppySeen = false
+            emulator.perform { $0.bus.floppies[drive].insert(disk) }
+            media.floppies[drive] = url
+            floppySeen[drive] = false
             remember(url, in: "RecentFloppyDisks")
-            log.write("Floppy disk inserted: \(url.path), \(disk.blockCount / 2) K\(disk.isDiskCopy ? ", Disk Copy 4.2" : "")\(disk.locked ? ", locked" : "")")
+            log.write("Floppy disk inserted in drive \(drive + 1): \(url.path), \(disk.blockCount / 2) K\(disk.isDiskCopy ? ", Disk Copy 4.2" : "")\(disk.locked ? ", locked" : "")")
             updateTitle()
         } catch {
             alert("The floppy disk image could not be inserted", error.localizedDescription)
         }
     }
 
-    @objc func ejectFloppy() {
-        guard !drives.floppyHeld || confirm("Mac OS is using this floppy disk",
+    @objc func ejectFloppy(_ sender: NSMenuItem) {
+        let drive = sender.tag
+        guard !drives.floppyHeld[drive] || confirm("Mac OS is using the floppy disk in drive \(drive + 1)",
                                             "Ejecting it here is like pulling the disk out of the drive: changes Mac OS has not written are lost. Drag the disk to the Trash in Mac OS instead.",
                                             button: "Eject Anyway") else { return }
-        emulator.perform { $0.bus.floppy.eject() }
-        if let floppy = media.floppy { log.write("Floppy disk ejected: \(floppy.path)") }
-        media.floppy = nil
+        emulator.perform { $0.bus.floppies[drive].eject() }
+        if let floppy = media.floppies[drive] { log.write("Floppy disk ejected from drive \(drive + 1): \(floppy.path)") }
+        media.floppies[drive] = nil
         updateTitle()
     }
 
@@ -409,7 +433,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
     @objc func removeSecondDisk() { changeDisk(id: 1, to: nil, what: "Remove the second hard disk") }
 
     @objc func restartMachine() {
-        guard drives.disksClean && !drives.floppyHeld || stopped != nil
+        guard drives.disksClean && !drives.floppyHeld.contains(true) || stopped != nil
                 || confirm("Restart without shutting down?",
                            "Mac OS has disks mounted. Special > Restart inside Mac OS is the safe way; restarting here is like the reset switch.",
                            button: "Restart") else { return }
