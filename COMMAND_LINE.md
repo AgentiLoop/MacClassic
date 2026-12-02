@@ -24,7 +24,9 @@ from those of the unbundled executable, so select your ROM and disk on first lau
 Windows remember screen size, turbo, second hard disk, floppy images and CD image
 per model. Explicit command-line options override those defaults. Headless runs
 do not restore this media or these window settings. Missing images are skipped;
-an unreadable or locked auxiliary image currently prevents a window launch.
+unreadable or locked remembered auxiliary images leave their drives empty and
+produce a combined startup warning without blocking the other drives. An invalid
+image explicitly named on the command line remains a launch error (exit status 2).
 Use **View > Screen Size** to change resolution (with a confirmed restart).
 PRAM's 256 bytes are saved per model when the emulation worker stops and restored
 on its next window launch. Force-killing the process does not guarantee saving.
