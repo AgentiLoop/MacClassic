@@ -79,10 +79,13 @@ struct MachineSetup {
 
     enum SetupError: LocalizedError {
         case notAROM(URL, size: Int, MachineModel)
+        case invalidChecksum(URL)
         case screenNeedsOtherROM(URL, String, MachineModel)
 
         var errorDescription: String? {
             switch self {
+            case .invalidChecksum(let url):
+                return "\(url.lastPathComponent) failed its ROM checksum. Choose an unmodified ROM dump."
             case .notAROM(let url, let size, let model):
                 let other = MachineModel(romSize: size).map { " It has the size of a \($0.name) ROM." } ?? ""
                 return "\(url.lastPathComponent) is not a \(model.name) ROM: it holds \(size) bytes, and a \(model.name) ROM holds \(model.romSize).\(other)"
@@ -101,6 +104,12 @@ struct MachineSetup {
     private func romBytes() throws -> [UInt8] {
         let bytes = Array(try Data(contentsOf: rom))
         guard bytes.count == model.romSize else { throw SetupError.notAROM(rom, size: bytes.count, model) }
+        let stored = bytes.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        let checkedSize = model == .classic ? 256 * 1024 : bytes.count
+        let checksum = stride(from: 4, to: checkedSize, by: 2).reduce(UInt32(0)) {
+            $0 &+ (UInt32(bytes[$1]) << 8 | UInt32(bytes[$1 + 1]))
+        }
+        guard checksum == stored else { throw SetupError.invalidChecksum(rom) }
         return bytes
     }
 
