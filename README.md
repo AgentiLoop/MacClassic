@@ -4,7 +4,7 @@
 
 A Macintosh Classic emulator in Swift, with an experimental Quadra 700 mode.
 The 68000 and 68040 CPU cores come from the
-[M68K](https://github.com/AgentiLoop/M68K) package (1.1.0 or later), fetched by
+[M68K](https://github.com/AgentiLoop/M68K) package (1.1.4 or later), fetched by
 Swift Package Manager. Macintosh-specific memory and devices stay in this repository.
 The emulator remains incomplete; passing tests or exhausting an instruction
 budget does not establish full hardware or application compatibility.
@@ -17,6 +17,16 @@ Swift Package Manager downloads [M68K](https://github.com/AgentiLoop/M68K) autom
 swift build -c release
 swift test -c release
 ```
+
+For a double-clickable local app, run `python3 Tools/build_app.py` and open
+`.build/MacClassic.app`. Its executable at `Contents/MacOS/Classic` retains the
+command-line interface. The bundle is ad-hoc signed, not notarized, and includes
+no ROM or disk images. See `COMMAND_LINE.md` for first-launch setup.
+
+Window sessions now save per-model resolution, turbo, auxiliary image paths and
+PRAM. **View > Screen Size** changes resolution with a confirmed restart.
+Each session has its own log. Quadra guest soft power-off stops the worker while
+leaving the window available for restart or quit.
 
 Example using the local Classic ROM and prepared v3 SCSI image:
 
@@ -228,7 +238,11 @@ copy rejected an existing name with error -48. Reopening each disk with `machfs`
 verified data/resource payloads, TEXT/ttxt metadata, hierarchy and the unchanged
 collision target. This is disk-reopen verification, not a clean-shutdown/reboot test.
 The release suite passed 134 tests with the local Classic ROM enabled. Manual
-Finder-to-window dragging and immediate visual Desktop refresh remain unverified.
+The opt-in Quadra guest round-trip test verifies immediate Desktop labels after
+import, without rebooting. The helper yields through startup before advertising
+readiness, avoiding an early-drop race with Finder initialization. Existing images
+need the updated helper (`Tools/build_desktop_import.py IMAGE --in-place`, offline).
+This test does not itself exercise a real Finder-to-window drag gesture.
 The opt-in guest regression requires a **fresh disposable image on every run**:
 
 ```sh
