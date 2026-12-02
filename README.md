@@ -101,13 +101,29 @@ returns; this does not certify guest boot success (`Sources/Classic/main.swift`)
 
 ### Quadra 700 colour-mode compatibility
 
-At 1024×768, Calculator has user-reported drawing corruption in **millions of
-colours**. The same comparison renders correctly in **256 colours** and
-**thousands of colours**. For now, use `--thousands` when launching with
-`--machine quadra700 --resolution 1024x768`, or select 256 colours in the guest.
-This is a Calculator-specific observation, not a compatibility guarantee for
-other applications. The cause of the millions-mode corruption is not yet
-isolated; it is an open issue, not an established permanent limitation.
+At 1024×768, a user reported Calculator drawn wrongly in **millions of colours**
+and correctly in **256 colours** and **thousands of colours** (GitHub issue 1).
+Automated runs have not reproduced it. `quadraCalculatorDrawsAlikeInEveryColorDepth`
+(`Tests/MacClassicCoreTests/QuadraCalculatorTests.swift`, opt-in with the Quadra ROM
+and a System 7.5 image) opens Calculator in each of the three depths, works out
+57 + 8 with the mouse and 9 × 9 on the keypad, drags the window across the 2 MB line
+of the millions raster, deactivates and reactivates it, and changes the depth under
+it. Every step shows the same picture in all three depths, and the Metal path shows
+the same pixels as the CPU decoder. After the change of depth the digits are left
+out of the comparison, for the second reason below. These runs do not look at the
+live window, so the issue stays open and `--thousands` stays available.
+
+The same runs found two things that the guest's own code does to Calculator, not the
+video emulation:
+
+- The close box is drawn 10×10 instead of 11×11, in every depth, until something has
+  plotted an icon since startup; the improper-shutdown alert does. The ROM's
+  rounded-window definition reuses the `IconBitmap` global without setting its top
+  left corner, which every other user of that global in the ROM clears.
+- After a change of depth the display can come up empty. Seen going from millions to
+  256 colours after a sum and a drag: the string that Calculator passes to
+  `StringWidth` was overwritten while the font loaded for the new depth, so
+  `DrawString` got an empty string. The digits were back at the next redraw.
 
 ### Writable boot disks
 
