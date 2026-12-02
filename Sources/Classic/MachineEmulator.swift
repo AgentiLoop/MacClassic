@@ -91,6 +91,7 @@ struct DriveStatus: Equatable {
         var written = 0
     }
     var boot = Activity(), second = Activity(), cd = Activity()
+    var cdImagePath: String?
     /// One for each floppy drive.
     var floppies = [Activity](repeating: Activity(), count: FloppyPort.driveCount)
     var hasFloppyDrive = false
@@ -113,6 +114,7 @@ struct DriveStatus: Equatable {
         floppyHeld = drives.map(\.heldByGuest)
         if let drive = machine.cdromDrive {
             cd = Activity(present: drive.media != nil, read: drive.bytesRead, written: 0)
+            if let media = drive.media, media.deviceBlockSize == nil { cdImagePath = media.url.path }
             cdHeld = drive.removalPrevented
         }
         disksClean = machine.hardDisks.allSatisfy { $0.canEject }
