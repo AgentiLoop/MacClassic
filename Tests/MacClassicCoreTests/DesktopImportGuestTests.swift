@@ -14,9 +14,11 @@ import Vision
     let quadra = env["MACCLASSIC_IMPORT_TEST_QUADRA"] == "1"
     let rom = try Array(Data(contentsOf: URL(fileURLWithPath: romPath)))
     let host = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: host.appendingPathComponent("Import Test/Empty"), withIntermediateDirectories: true)
+    let suffix = UUID().uuidString.prefix(8)
+    let folderName = "Import Test \(suffix)", fileName = "Standalone \(suffix)"
+    try FileManager.default.createDirectory(at: host.appendingPathComponent("\(folderName)/Empty"), withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: host) }
-    let file = host.appendingPathComponent("Import Test/Hello")
+    let file = host.appendingPathComponent("\(folderName)/Hello")
     let data = Data((0..<10000).map { UInt8(truncatingIfNeeded: $0) })
     // A valid resource fork with one TEST/128 resource spanning multiple chunks.
     let header: [UInt8] = [0, 0, 1, 0, 0, 0, 36, 44, 0, 0, 35, 44, 0, 0, 0, 50]
@@ -32,9 +34,9 @@ import Vision
         finder.withUnsafeBytes { setxattr(path, "com.apple.FinderInfo", $0.baseAddress, 32, 0, 0) }
     }
     #expect(result == 0)
-    let standalone = host.appendingPathComponent("Standalone")
+    let standalone = host.appendingPathComponent(fileName)
     try Data("Host to guest copy\r".utf8).write(to: standalone)
-    try Data().write(to: host.appendingPathComponent("Import Test/Zero"))
+    try Data().write(to: host.appendingPathComponent("\(folderName)/Zero"))
     var classic: MacintoshClassic? = quadra ? nil : try MacintoshClassic(rom: rom)
     var q700: Quadra700? = quadra ? try Quadra700(rom: rom) : nil
     if quadra {
@@ -57,7 +59,7 @@ import Vision
         if instruction % 100_000 == 0 {
             if !queued && inbox.ready {
                 print("Guest importer ready at \(instruction) instructions")
-                try inbox.enqueue([host.appendingPathComponent("Import Test"), standalone])
+                try inbox.enqueue([host.appendingPathComponent(folderName), standalone])
                 queued = true
             } else if copied && !collisionQueued && inbox.ready {
                 try Data("Must not replace guest file".utf8).write(to: standalone)
@@ -95,8 +97,8 @@ import Vision
         try VNImageRequestHandler(ciImage: image).perform([request])
         let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         print("Live Desktop labels: \(labels)")
-        #expect(labels.contains { $0.contains("Import Test") }, "Imported folder is not visible before reboot")
-        #expect(labels.contains { $0.contains("Standalone") }, "Imported file is not visible before reboot")
+        #expect(labels.contains { $0.contains(folderName) }, "Imported folder is not visible before reboot")
+        #expect(labels.contains { $0.contains(fileName) }, "Imported file is not visible before reboot")
     }
     #expect(queued, "Guest helper did not poll")
     #expect(copied, "Guest did not acknowledge successful Desktop copy")
