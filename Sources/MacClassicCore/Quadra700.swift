@@ -200,6 +200,8 @@ public struct Quadra700Bus: M68KBus {
     /// SONIC at $5000A000; its interrupt drives VIA2 PA0 active low.
     public var ethernet = SONIC()
     var rtc = RTCParameterRAM()
+    /// VIA2 PB2 is the active-low soft-power output (Linux mac/via_shutdown).
+    public var powerOffRequested: Bool { via2.directionB & 4 != 0 && via2.outputB & 4 == 0 }
     private var rtcFrames = 0
     private var rtcClockHigh = true
 
