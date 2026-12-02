@@ -55,7 +55,9 @@ in [COMMAND_LINE.md](COMMAND_LINE.md).** In short:
 Click the display to capture the mouse; that first click is not sent to the guest.
 Escape releases it, and losing focus releases it too. Command-Q remains a host
 quit shortcut. Other supported keys and mouse motion are forwarded to ADB
-(`Sources/Classic/MachineDisplay.swift`).
+(`Sources/Classic/MachineDisplay.swift`). A key let go while Command is down is
+released in the guest too; AppKit does not dispatch that release to a window, so the
+view listens for it itself (`Tests/MacClassicCoreTests/CommandKeyReleaseTests.swift`).
 
 Both machines share one window: the title names the disks in the drives, lights
 beside it show drive activity, and the Machine menu switches between the two machines,
