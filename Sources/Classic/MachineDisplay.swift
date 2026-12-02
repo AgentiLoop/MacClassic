@@ -48,6 +48,25 @@ final class PixelView: MetalScreenView {
         if let code = guestKey(event.keyCode) { onKey?(code, false) }
     }
 
+    /// AppKit does not dispatch a key's release while Command is down, so the guest would
+    /// keep the letter of every Command shortcut held, and its keyboard takes no second
+    /// press of a key it holds: the same shortcut would do nothing the next time. This
+    /// hears those releases. One that reaches `keyUp` as well does no harm; the guest's
+    /// keyboard releases only a key it holds.
+    private var commandKeyUps: Any?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let commandKeyUps { NSEvent.removeMonitor(commandKeyUps) }
+        commandKeyUps = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
+            if let self, event.modifierFlags.contains(.command), let window = self.window,
+               (event.window ?? NSApp.keyWindow) === window, window.firstResponder === self {
+                self.keyUp(with: event)
+            }
+            return event
+        }
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // Command-Q remains the host's Quit shortcut, and Control-Command combinations are
         // the host's menu shortcuts; every other Command key goes to the guest.
