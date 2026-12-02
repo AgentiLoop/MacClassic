@@ -550,6 +550,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
                     return
                 }
             }
+            guard reopenClosedDisks(excluding: id) else { return }
             engine.apply(.changeHardDisk(disk, id: id))
             if id == 0 {
                 media.boot = url
@@ -596,19 +597,24 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
 
     /// Shut Down closed the hard disk images; a restart opens them again. False, after an
     /// alert, when one cannot be opened.
-    private func reopenClosedDisks() -> Bool {
-        guard stopped != nil, !engine.isActive else { return true }
-        for (id, url) in [(0, media.boot), (1, media.second)] {
-            guard let url, engine.media.hardDisk(id: id)?.isEjected == true else { continue }
-            do {
-                let disk = try SCSIDisk(writableImageAt: url)
-                engine.apply(.attachHardDisk(disk, id: id))
-                if id == 0 { imageView.desktopTransfer = disk.desktopTransfer }
-            } catch {
-                alert("\(url.lastPathComponent) could not be opened again", "\(error)")
-                return false
-            }
+    private func reopenClosedDisks(excluding excludedID: Int? = nil) -> Bool {
+        guard !engine.isActive else { return true }
+        do {
+            try Self.reopenClosedDisks(on: engine, media: media, excluding: excludedID)
+            imageView.desktopTransfer = engine.media.hardDisk(id: 0)?.desktopTransfer
+            return true
+        } catch {
+            alert("A disk image could not be opened again", "\(error)")
+            return false
         }
-        return true
+    }
+
+    /// The replaced drive must stay closed: its old image may no longer exist.
+    static func reopenClosedDisks(on engine: any MachineEngine, media: Media, excluding excludedID: Int? = nil) throws {
+        guard !engine.isActive else { return }
+        for (id, url) in [(0, media.boot), (1, media.second)] where id != excludedID {
+            guard let url, engine.media.hardDisk(id: id)?.isEjected == true else { continue }
+            engine.apply(.attachHardDisk(try SCSIDisk(writableImageAt: url), id: id))
+        }
     }
 }
