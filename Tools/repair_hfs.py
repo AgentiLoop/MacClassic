@@ -147,8 +147,7 @@ class Volume:
         if any(number == 3 for number, _ in self.overflow):
             raise Unrepairable("the extents file is fragmented into overflow extents")
         self.catalog_extents = extents(m["ctextrec"])
-        # A catalog that has outgrown its three extents continues in the extents tree. It
-        # can be read and checked; repair, which rewrites the catalog in place, declines.
+        # Preserve overflow records when rewriting within the catalog's existing capacity.
         self.catalog_overflowed = (4, 0) in self.overflow
         for _, more in sorted(self.overflow.pop((4, 0), [])):
             self.catalog_extents += more
@@ -444,8 +443,6 @@ def repair(data, remove=()):
     """
     data = bytearray(data)
     volume = Volume(data)
-    if volume.catalog_overflowed:
-        raise Unrepairable("the catalog file continues in overflow extents, which this tool checks but cannot rewrite")
     m, changes = volume.mdb, []
     numbers = {entry[0] for entry in remove}
     if any(number in numbers for number, _ in volume.overflow):
@@ -516,6 +513,8 @@ def repair(data, remove=()):
     tree = build_catalog(records, have * volume.size // 512, volume.size // 512)
     need = len(tree) // volume.size
     if need > have:
+        if volume.catalog_overflowed:
+            raise Unrepairable("the rebuilt catalog needs more space than its existing overflow extents")
         start, count = runs[-1]
         taken = used | {block for a, n in runs for block in range(a, a + n)}
         if all(block < m["nmalblks"] and block not in taken for block in range(start + count, start + need - have + count)):
@@ -550,7 +549,8 @@ def repair(data, remove=()):
                  nmrtdirs=sum(parent == 2 for parent, _, _ in folders.values()),
                  nxtcnid=max(m["nxtcnid"], max([*folders, *files]) + 1),
                  freebks=m["nmalblks"] - sum(block < m["nmalblks"] for block in used), ctflsize=len(tree),
-                 ctextrec=struct.pack(">6H", *[x for run in runs + [(0, 0)] * (3 - len(runs)) for x in run]))
+                 ctextrec=m["ctextrec"] if volume.catalog_overflowed else
+                 struct.pack(">6H", *[x for run in runs + [(0, 0)] * (3 - len(runs)) for x in run]))
     wrong = [field for field in FIELDS if fixed[field] != m[field] and field not in ("ctflsize", "ctextrec")]
     if wrong:
         changes.append(f"master directory block fields corrected: {', '.join(wrong)}")
