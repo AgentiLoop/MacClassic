@@ -14,8 +14,10 @@ import Vision
     let quadra = env["MACCLASSIC_IMPORT_TEST_QUADRA"] == "1"
     let rom = try Array(Data(contentsOf: URL(fileURLWithPath: romPath)))
     let host = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let suffix = UUID().uuidString.prefix(8)
-    let folderName = "Import Test \(suffix)", fileName = "Standalone \(suffix)"
+    // Rebuilt source images may already contain the fixtures from an earlier run.
+    // Keep names short enough for Finder to show the unique suffix without truncation.
+    let suffix = Int.random(in: 10_000_000...99_999_999)
+    let folderName = "Import \(suffix)", fileName = "File \(suffix)"
     try FileManager.default.createDirectory(at: host.appendingPathComponent("\(folderName)/Empty"), withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: host) }
     let file = host.appendingPathComponent("\(folderName)/Hello")
