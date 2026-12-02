@@ -64,7 +64,8 @@ import MacClassicCore
 
 /// Opt-in: events stay inside this process; the window is never shown or activated.
 /// Only a temporary copy of the System 7 image with Desktop Import is written.
-@MainActor @Test func quadraFinderCommandShortcutsCanBeRepeated() throws {
+@MainActor @Test(arguments: [false, true])
+func quadraFinderCommandShortcutsCanBeRepeated(turbo: Bool) throws {
     let env = ProcessInfo.processInfo.environment
     guard let diskPath = env["MACCLASSIC_COMMAND_TEST_DISK"],
           let romPath = env["MACCLASSIC_QUADRA_ROM"],
@@ -94,9 +95,25 @@ import MacClassicCore
     window.contentView = view
     window.makeFirstResponder(view)
     var pending: [(UInt8, Bool)] = []
-    view.onKey = { pending.append(($0, $1)) }
+    var engine: MachineEmulator<Quadra700>?
+    view.onKey = { code, down in
+        if let engine { engine.send(.key(code, down)) }
+        else { pending.append((code, down)) }
+    }
     defer { window.contentView = NSView(); window.close() }
     func advance() throws {
+        if let engine {
+            let target = engine.collect().instructions + 2_000_000
+            let deadline = ProcessInfo.processInfo.systemUptime + 10
+            while ProcessInfo.processInfo.systemUptime < deadline {
+                let output = engine.collect()
+                try #require(output.reason == nil, "Worker stopped: \(output.reason ?? "")")
+                if output.instructions >= target { return }
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+            try #require(engine.collect().instructions >= target, "Worker did not advance within ten seconds")
+            return
+        }
         for (code, down) in pending { machine.bus.adb.key(code, down: down) }
         pending.removeAll()
         try machine.run(instructions: 2_000_000)
@@ -119,8 +136,11 @@ import MacClassicCore
         try advance()
     }
     func labels() throws -> [(String, CGPoint)] {
+        // Inspect machine state only after the worker has relinquished ownership.
+        if let engine { try #require(engine.stopAndWait()) }
+        defer { engine?.start() }
         var rgba: [UInt8] = []
-        let size = machine.bus.video.renderRGBA(into: &rgba)
+        let size = (engine?.machine.bus.video ?? machine.bus.video).renderRGBA(into: &rgba)
         let image = CIImage(bitmapData: Data(rgba), bytesPerRow: size.width * 4,
             size: CGSize(width: size.width, height: size.height), format: .RGBA8,
             colorSpace: CGColorSpaceCreateDeviceRGB())
@@ -158,6 +178,18 @@ import MacClassicCore
     try machine.run(instructions: 2_000_000)
     machine.bus.adb.mouse(dx: 0, dy: 0, down: false)
     try machine.run(instructions: 2_000_000)
+    // Boot and pointer positioning above are fixture setup. All shortcut input below
+    // crosses the production worker queue, at both normal speed and turbo speed.
+    let pramKey = "PRAM.\(Quadra700.displayName)"
+    let savedPRAM = UserDefaults.standard.object(forKey: pramKey)
+    engine = MachineEmulator(machine: machine, limit: nil, turbo: turbo)
+    defer {
+        if let engine { #expect(engine.stopAndWait()) }
+        if let savedPRAM { UserDefaults.standard.set(savedPRAM, forKey: pramKey) }
+        else { UserDefaults.standard.removeObject(forKey: pramKey) }
+    }
+    engine?.start()
+    try advance()
     for attempt in 1...2 {
         try shortcut(31, "o")
         try #require(try labels().contains { $0.0.contains("MB in disk") },
