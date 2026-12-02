@@ -1,4 +1,5 @@
-/* Replacement .Sony floppy driver for the Quadra 700 ROM: a block device driver that
+/* Replacement .Sony floppy driver for the Quadra 700 and Macintosh Classic ROMs, in
+ * 68000 code that both run: a block device driver that
  * talks to the emulator's FloppyPorts instead of a SWIM chip and drive mechanisms. It
  * serves two drives, numbered 1 and 2 in the drive queue as the real driver numbers the
  * internal and the external drive. Build with Tools/build_floppy_driver.py, which also
@@ -15,7 +16,7 @@ typedef unsigned short U16;
 typedef unsigned long U32;
 
 /* FloppyPort registers, longs at $50F38000 for drive 1 and $50F38020 for drive 2
- * (see FloppyPort.swift). */
+ * (see FloppyPort.swift). The Classic's 68000 addresses the same ports as $F38000. */
 typedef volatile U32 *Port;
 #define PORT(drive) ((Port)(0x50F38000 + ((drive) - 1) * 0x20))
 enum { STATUS, BLOCKS, BLOCK, COMMAND, DATA };
@@ -116,6 +117,9 @@ int driverPrime(U8 *pb, U8 *dce) {
     U8 *s = record(dce, drive);
     Port port = PORT(drive);
     U32 *buffer = *(U32 **)(pb + IOBUFFER);
+    U8 *bytes = (U8 *)buffer;
+    int odd = (U32)buffer & 1; /* a 68000 cannot move longs to or from an odd address */
+    U32 value;
     U32 count = *(U32 *)(pb + IOREQCOUNT), position = *(U32 *)(dce + DCTLPOSITION);
     U32 block = position >> 9, done, error;
     int writing = pb[IOTRAP + 1] == 3, index;
@@ -128,7 +132,12 @@ int driverPrime(U8 *pb, U8 *dce) {
     for (done = 0; done < count; done += 512, ++block) {
         if (writing) {
             port[COMMAND] = REWIND;
-            for (index = 0; index < 128; ++index) port[DATA] = *buffer++;
+            if (odd) {
+                for (index = 0; index < 128; ++index, bytes += 4)
+                    port[DATA] = (U32)bytes[0] << 24 | (U32)bytes[1] << 16 | (U32)bytes[2] << 8 | bytes[3];
+            } else {
+                for (index = 0; index < 128; ++index) port[DATA] = *buffer++;
+            }
             port[BLOCK] = block;
             port[COMMAND] = WRITE;
             if ((error = port[COMMAND]) != 0) return finish((short)error);
@@ -136,7 +145,14 @@ int driverPrime(U8 *pb, U8 *dce) {
             port[BLOCK] = block;
             port[COMMAND] = READ;
             if ((error = port[COMMAND]) != 0) return finish((short)error);
-            for (index = 0; index < 128; ++index) *buffer++ = port[DATA];
+            if (odd) {
+                for (index = 0; index < 128; ++index, bytes += 4) {
+                    value = port[DATA];
+                    bytes[0] = value >> 24; bytes[1] = value >> 16; bytes[2] = value >> 8; bytes[3] = value;
+                }
+            } else {
+                for (index = 0; index < 128; ++index) *buffer++ = port[DATA];
+            }
         }
     }
     if (!writing) { /* no sector tags: clear TagBuf */

@@ -24,6 +24,14 @@ public struct MacintoshBus: M68KBus {
     public var scsi = NCR53C80()
     public static let floppyRange: Range<UInt32> = 0xD00000..<0xE00000
     public var swim = SWIM()
+    /// The floppy drives behind the replacement .Sony driver (`FloppyDriver`), which
+    /// bypasses the SWIM: drive 1 at $F38000 and drive 2 at $F38020, in address space
+    /// the Classic leaves empty. The driver addresses them as $50F38000, the Quadra's
+    /// address, of which the 68000 puts out the low 24 bits.
+    public static let floppyPortRange: Range<UInt32> = 0xF38000..<(0xF38000 + FloppyPort.spacing * UInt32(FloppyPort.driveCount))
+    public var floppies = [FloppyPort](repeating: FloppyPort(), count: FloppyPort.driveCount)
+    /// Whether the ROM carries the driver that uses `floppies`.
+    public private(set) var hasFloppyDrive = false
     public static let sccReadRange: Range<UInt32> = 0x900000..<0xA00000
     public static let sccWriteRange: Range<UInt32> = 0xB00000..<0xC00000
     public var scc = SCC8530()
@@ -104,8 +112,13 @@ public struct MacintoshBus: M68KBus {
 
     public init(rom: [UInt8], videoMode: ClassicVideoMode = .classic) throws {
         guard rom.count == Self.romSize else { throw MacintoshBusError.invalidROMSize(rom.count) }
-        self.rom = try videoMode.prepareROM(rom)
+        var prepared = try videoMode.prepareROM(rom)
+        // A ROM without a .Sony resource is left alone and has no floppy drives.
+        hasFloppyDrive = FloppyDriver.install(in: &prepared)
+        self.rom = prepared
         self.videoMode = videoMode
+        // An external CD-ROM drive, empty until a disc is inserted.
+        scsi.cdrom = SCSICDROM()
         // Map the full 256 KiB video aperture; QuickDraw reads beyond the visible bitmap.
         videoRAM = [UInt8](repeating: 0, count: videoMode == .classic ? 0 : 0x40000)
     }
@@ -136,6 +149,9 @@ public struct MacintoshBus: M68KBus {
             return try swim.read(UInt8((address >> 9) & 15))
         case Self.viaRange:
             return via.read(Self.viaRegister(address))
+        case Self.floppyPortRange:
+            let register = address - Self.floppyPortRange.lowerBound
+            return floppies[Int(register / FloppyPort.spacing)].read(Int(register % FloppyPort.spacing))
         case Self.absentHighMemory:
             // Nothing is mapped here. Reads return 0 as an assumed
             // deterministic value, not an electrical open-bus model.
@@ -184,6 +200,9 @@ public struct MacintoshBus: M68KBus {
                 adb.select((pins >> 4) & 3)
                 adb.driveStatus(via: &via)
             }
+        case Self.floppyPortRange:
+            let register = address - Self.floppyPortRange.lowerBound
+            floppies[Int(register / FloppyPort.spacing)].write(value, to: Int(register % FloppyPort.spacing))
         case Self.absentHighMemory:
             break // No device: writes have no effect.
         default:
@@ -248,6 +267,7 @@ public struct MacintoshBus: M68KBus {
         scsi.reset()
         swim.reset()
         scc.reset()
+        for drive in floppies.indices { floppies[drive].reset() }
     }
 
     // A1 selects A/B, A2 selects data/control.

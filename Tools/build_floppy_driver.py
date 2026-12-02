@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as temporary:
     linker.write_text("SECTIONS { . = 0; .text : { *(.text.start) *(.text*) *(.rodata*) } "
                       "/DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) } }\n")
     elf, binary = directory / "driver.elf", directory / "driver.bin"
-    subprocess.run(["m68k-elf-gcc", "-m68020", "-mpcrel", "-Os", "-fomit-frame-pointer", "-ffreestanding",
+    subprocess.run(["m68k-elf-gcc", "-m68000", "-mpcrel", "-Os", "-fomit-frame-pointer", "-ffreestanding",
                     "-fno-builtin", "-fno-jump-tables", "-nostdlib", "-Wall", "-Wno-array-bounds", "-Wl,-T," + str(linker),
                     str(source), "-o", str(elf)], check=True)
     sections = subprocess.run(["m68k-elf-objdump", "-h", str(elf)], check=True, capture_output=True, text=True).stdout
