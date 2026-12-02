@@ -42,7 +42,7 @@ while index < arguments.count {
     case "--machine":
         index += 1
         guard index < arguments.count, ["classic", "quadra700"].contains(arguments[index]) else {
-            print("--machine requires classic or quadra700 (experimental, not bootable yet).")
+            print("--machine requires classic or quadra700.")
             exit(2)
         }
         machineName = arguments[index]
@@ -148,6 +148,23 @@ let setup: MachineSetup = MainActor.assumeIsolated {
     guard let rom else {
         print("No ROM: give a ROM path, or run with --display once and choose one, which is then remembered.")
         exit(2)
+    }
+    if display {
+        let defaults = UserDefaults.standard
+        if resolution == nil, let saved = defaults.string(forKey: "Resolution.\(model.rawValue)"), model.resolutions.contains(saved) {
+            resolution = saved
+        }
+        if !arguments.contains("--turbo") { turbo = defaults.bool(forKey: "Turbo.\(model.rawValue)") }
+        func rememberedPath(_ key: String) -> String? {
+            guard let path = defaults.string(forKey: "\(key).\(model.rawValue)"),
+                  FileManager.default.fileExists(atPath: path) else { return nil }
+            return path
+        }
+        secondDiskPath = secondDiskPath ?? rememberedPath("SecondDisk")
+        cdPath = cdPath ?? rememberedPath("CDImage")
+        for drive in floppyPaths.indices {
+            floppyPaths[drive] = floppyPaths[drive] ?? rememberedPath("Floppy\(drive)")
+        }
     }
     return MachineSetup(model: model, rom: rom, resolution: resolution, maximumColors: maximumColors ?? .millions)
 }
