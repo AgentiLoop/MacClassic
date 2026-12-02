@@ -24,6 +24,10 @@ import MacClassicCore
                     var rom = [UInt8](repeating: 0, count: MacintoshBus.romSize)
                     rom.replaceSubrange(0..<8, with: [0, 0, 0x20, 0, 0, 0x40, 0, 0x10])
                     engine = MachineEmulator(machine: try MacintoshClassic(rom: rom), limit: 0, turbo: true)
+                } else if model == .classicII {
+                    var rom = [UInt8](repeating: 0, count: ClassicIIBus.romSize)
+                    rom.replaceSubrange(0..<8, with: [0, 0, 0x20, 0, 0, 0xA0, 0, 0x10])
+                    engine = MachineEmulator(machine: try MacintoshClassicII(rom: rom), limit: 0, turbo: true)
                 } else {
                     var rom = [UInt8](repeating: 0, count: Quadra700Bus.romSize)
                     rom.replaceSubrange(0..<8, with: [0, 0, 0x20, 0, 0x40, 0x80, 0, 0x10])

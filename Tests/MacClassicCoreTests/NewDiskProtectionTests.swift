@@ -46,12 +46,7 @@ private final class NewDiskTestEngine: MachineEngine {
     let destinations = [original, fileLink, directoryLink.appendingPathComponent("mounted.img"), hardLink]
 
     for model in MachineModel.allCases {
-        var rom = [UInt8](repeating: 0, count: model.romSize)
-        rom.replaceSubrange(0..<8, with: model == .classic
-            ? [0, 0, 0x20, 0, 0, 0x40, 0, 0x10]
-            : [0, 0, 0x20, 0, 0x40, 0x80, 0, 0x10])
-        let machine: any MediaMachine = model == .classic
-            ? try MacintoshClassic(rom: rom) : try Quadra700(rom: rom)
+        let machine = try idleMachine(model)
         let engine = NewDiskTestEngine(media: machine)
         let setup = MachineSetup(model: model, rom: URL(fileURLWithPath: "/unused-test.rom"))
         let display = MachineDisplay(engine: engine, setup: setup, limit: nil, snapshot: nil)

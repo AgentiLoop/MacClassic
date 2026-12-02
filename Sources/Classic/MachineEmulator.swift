@@ -2,8 +2,8 @@ import Foundation
 import MacClassicCore
 
 /// What the window's emulation thread needs from a machine, on top of its media. Guest
-/// time is counted in the machine's own units: instructions on the Quadra 700, whose CPU
-/// core has no cycle counts, and CPU clocks on the Macintosh Classic.
+/// time is counted in the machine's own units: instructions of the stock processor on the
+/// Quadra 700, whose CPU core has no cycle counts, and CPU clocks on the Macintosh Classic.
 protocol EmulatedMachine: MediaMachine, SendableMetatype {
     static var displayName: String { get }
     static var unitsPerSecond: Double { get }
@@ -38,10 +38,10 @@ extension Quadra700: EmulatedMachine {
     static var unitsPerSlice: UInt64 { 20_000 }
     static var audioSampleRate: Double { Double(EASC.sampleRate) }
     static var audioChannels: Int { 2 }
-    var elapsedUnits: UInt64 { executedInstructions }
+    var elapsedUnits: UInt64 { executedInstructions / UInt64(processor.speedMultiplier) }
     var programCounter: UInt32 { cpu.programCounter }
     var isPoweredDown: Bool { bus.powerOffRequested || (cpu.isStopped && cpu.statusRegister & 0x0700 == 0x0700) }
-    mutating func advance(units: UInt64) throws { try run(instructions: Int(units)) }
+    mutating func advance(units: UInt64) throws { try run(instructions: Int(units) * processor.speedMultiplier) }
     mutating func drainAudio() -> [Float] { bus.easc.drainSpeakerAudio() }
     func framebuffer() -> PackedFramebuffer { PackedFramebuffer(bus.video) }
     mutating func key(_ code: UInt8, down: Bool) { bus.adb.key(code, down: down) }
@@ -81,6 +81,35 @@ extension MacintoshClassic: EmulatedMachine {
          "A: " + (0..<8).map { hex(cpu[address: $0]) }.joined(separator: " ")]
     }
     func saveScreen(to path: String) throws { try saveClassicScreen(bus, to: path) }
+}
+
+extension MacintoshClassicII: EmulatedMachine {
+    static var displayName: String { "Macintosh Classic II" }
+    static var unitsPerSecond: Double { Double(instructionsPerSecond) }
+    static var unitsPerFrame: UInt64 { instructionsPerFrame }
+    static var unitsPerSlice: UInt64 { 2_400 }
+    static var audioChannels: Int { 1 }
+    var elapsedUnits: UInt64 { executedInstructions }
+    var programCounter: UInt32 { cpu.programCounter }
+    var isPoweredDown: Bool { bus.egret.powerOffRequested || (cpu.isStopped && cpu.statusRegister & 0x0700 == 0x0700) }
+    mutating func advance(units: UInt64) throws {
+        for _ in 0..<units {
+            try step()
+            if bus.egret.powerOffRequested { return }
+        }
+    }
+    mutating func drainAudio() -> [Float] { bus.sound.drain() }
+    func framebuffer() -> PackedFramebuffer { bus.packedFramebuffer() }
+    mutating func key(_ code: UInt8, down: Bool) { bus.egret.devices.key(code, down: down) }
+    mutating func mouse(dx: Int, dy: Int, down: Bool) { bus.egret.devices.mouse(dx: dx, dy: dy, down: down) }
+    mutating func releaseInput() { bus.egret.devices.releaseInput() }
+    var registerLines: [String] {
+        ["PC=\(hex(cpu.programCounter)) SR=\(hex(UInt32(cpu.statusRegister))) instructions=\(executedInstructions)",
+         "D: " + (0..<8).map { hex(cpu[data: $0]) }.joined(separator: " "),
+         "A: " + (0..<8).map { hex(cpu[address: $0]) }.joined(separator: " "),
+         "TC=\(hex(cpu.translationControlRegister)) CRP=\(String(format: "%016llX", cpu.cpuRootPointer)) TT0=\(hex(cpu.transparentTranslationRegister0)) TT1=\(hex(cpu.transparentTranslationRegister1)) VBR=\(hex(cpu.vectorBaseRegister))"]
+    }
+    func saveScreen(to path: String) throws { try saveClassicIIScreen(bus, to: path) }
 }
 
 /// What the drives hold and how much they have moved, for the title and drive lights.

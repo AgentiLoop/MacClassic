@@ -49,6 +49,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         turboItem.keyEquivalentModifierMask = [.control, .command]
         turboItem.target = self
         turboItem.state = engine.isTurbo ? .on : .off
+        upgradeItem.target = self
         func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
             let menu = NSMenu(title: title)
             items.forEach(menu.addItem)
@@ -81,6 +82,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
             .separator(),
             item("Restart Macintosh", #selector(restartMachine), "r"),
             turboItem,
+            upgradeItem,
         ])
         speedItem.target = self
         speedItem.state = UserDefaults.standard.bool(forKey: "ShowSpeed") ? .on : .off
@@ -106,6 +108,10 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         case #selector(chooseModel(_:)):
             menuItem.state = MachineModel.allCases[menuItem.tag] == setup.model ? .on : .off
             return true
+        case #selector(toggleCPUUpgrade):
+            menuItem.title = setup.model.cpuUpgrade?.name ?? "CPU Upgrade"
+            menuItem.state = setup.cpuUpgrade ? .on : .off
+            return setup.model.cpuUpgrade != nil
         default: return true
         }
     }
@@ -138,7 +144,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
                 .map { URL(fileURLWithPath: $0) }
             if key == "RecentROMs" {
                 // Only the ROMs of the machine in the window; the other model has its own.
-                urls = urls.filter { (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) == setup.model.romSize }
+                urls = urls.filter { MachineModel(rom: $0) == setup.model }
             }
             for url in urls {
                 let entry = menu.addItem(withTitle: url.lastPathComponent, action: nil, keyEquivalent: "")
@@ -224,20 +230,30 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         changeROM(to: setup.rom, resolution: size)
     }
 
-    func changeROM(to url: URL, resolution: String? = nil) {
+    /// A processor is changed with the Macintosh switched off, like its ROM.
+    @objc func toggleCPUUpgrade() {
+        if setup.model.cpuUpgrade != nil { changeROM(to: setup.rom, cpuUpgrade: !setup.cpuUpgrade) }
+    }
+
+    func changeROM(to url: URL, resolution: String? = nil, cpuUpgrade: Bool? = nil) {
         var new = setup
         new.rom = url
         if let resolution { new.resolution = resolution }
+        if let cpuUpgrade { new.cpuUpgrade = cpuUpgrade }
         let machine: any MachineEngine
         // A file that is no ROM for this machine is refused before anything stops.
         do { machine = try new.engine(limit: limit, turbo: engine.isTurbo) } catch {
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            let other = MachineModel(romSize: size).flatMap { $0 == setup.model ? nil : " To use it, choose Machine > Model > \($0.name)." } ?? ""
+            let other = MachineModel(rom: url).flatMap { $0 == setup.model ? nil : " To use it, choose Machine > Model > \($0.name)." } ?? ""
             return alert("\(url.lastPathComponent) cannot be used", error.localizedDescription + other)
         }
         let unsaved = stopped == nil && !(drives.disksClean && !drives.floppyHeld.contains(true))
-        guard confirm("Use \(url.lastPathComponent) and restart the Macintosh?",
-                      "The ROM is read when the Macintosh is switched on. The disks stay in their drives.\(unsaved ? " Mac OS has not shut down: changes it has not written to its disks will be lost." : "")",
+        let upgrade = new.model.cpuUpgrade?.short ?? ""
+        let question = cpuUpgrade == nil ? "Use \(url.lastPathComponent) and restart the Macintosh?"
+            : "\(new.cpuUpgrade ? "Fit" : "Take out") the \(upgrade) and restart the Macintosh?"
+        let reason = cpuUpgrade == nil ? "The ROM is read when the Macintosh is switched on."
+            : "The processor is changed with the Macintosh switched off."
+        guard confirm(question,
+                      "\(reason) The disks stay in their drives.\(unsaved ? " Mac OS has not shut down: changes it has not written to its disks will be lost." : "")",
                       button: "Restart") else { return }
         guard reopenClosedDisks() else { return }
         guard engine.stopAndWait() else {
@@ -246,7 +262,11 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         machine.takeMedia(from: engine.media)
         install(machine, setup: new)
         new.model.remember(rom: url)
-        log.write("ROM changed: \(setup.romDescription), \(url.path). Macintosh restarted.")
+        if let cpuUpgrade {
+            log.write("\(upgrade) \(cpuUpgrade ? "fitted" : "taken out"). Macintosh restarted.")
+        } else {
+            log.write("ROM changed: \(setup.romDescription), \(url.path). Macintosh restarted.")
+        }
     }
 
     /// Switches the window to the other Macintosh, with the ROM and the startup disk it
@@ -257,7 +277,8 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         guard let rom = model.rememberedROM ?? choose("Choose a \(model.name) ROM", "A \(model.name) ROM image, \(model.romSize / 1024) KiB. It is remembered for the next time.") else { return }
         let savedSize = UserDefaults.standard.string(forKey: "Resolution.\(model.rawValue)")
         let new = MachineSetup(model: model, rom: rom, resolution: savedSize.flatMap { model.resolutions.contains($0) ? $0 : nil },
-                               maximumColors: setup.maximumColors)
+                               maximumColors: setup.maximumColors,
+                               cpuUpgrade: model.cpuUpgrade != nil && UserDefaults.standard.bool(forKey: "CPUUpgrade.\(model.rawValue)"))
         let machine: any MachineEngine
         do { machine = try new.engine(limit: limit, turbo: UserDefaults.standard.bool(forKey: "Turbo.\(model.rawValue)")) } catch {
             return alert("The \(model.name) cannot start from \(rom.lastPathComponent)", error.localizedDescription)

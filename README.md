@@ -2,8 +2,9 @@
 
 # MacClassic
 
-A Macintosh Classic emulator in Swift, with an experimental Quadra 700 mode.
-The 68000 and 68040 CPU cores come from the
+A Macintosh Classic emulator in Swift, with experimental Macintosh Classic II and
+Quadra 700 modes.
+The 68000, 68030 and 68040 CPU cores come from the
 [M68K](https://github.com/AgentiLoop/M68K) package (1.2.0 or later), fetched by
 Swift Package Manager. Macintosh-specific memory and devices stay in this repository.
 The emulator remains incomplete; passing tests or exhausting an instruction
@@ -38,11 +39,12 @@ Supply your own ROM and disk image. The command assumes those local paths exist.
 The large positive instruction limit is a practical long-running budget, not an
 unlimited mode. The default limit is 100,000 (`Sources/Classic/main.swift`).
 
-**Command-line options, Macintosh Classic mode and Quadra 700 mode are documented
-in [COMMAND_LINE.md](COMMAND_LINE.md).** In short:
+**Command-line options and the Macintosh Classic, Classic II and Quadra 700 modes are
+documented in [COMMAND_LINE.md](COMMAND_LINE.md).** In short:
 
-- `--machine classic|quadra700`: Macintosh Classic or experimental Quadra 700. Without
-  it the ROM file's size decides.
+- `--machine classic|classic2|quadra700`: Macintosh Classic, or the experimental
+  Macintosh Classic II or Quadra 700. Without it the ROM file decides: its size, and
+  for the Classic II its checksum.
 - The ROM path and the startup disk are optional once a window has run: each machine
   remembers its ROM and its startup disk, and with no arguments at all a window opens
   with the machine used last.

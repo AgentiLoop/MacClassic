@@ -21,8 +21,22 @@ public struct Quadra700 {
         case thousands, millions
     }
 
+    /// The processor in the socket. A Sonnet QuadDoubler is an MC68040 clocked at 50 MHz
+    /// on the logic board's 25 MHz bus. With no cycle counts to go by it is modelled as
+    /// twice the instructions in the same emulated time, memory and device accesses
+    /// included, so it is the upper bound of what the card gave. The VIAs, video, sound
+    /// and the clock keep their own rates.
+    public enum Processor: Sendable {
+        case mc68040, quadDoubler
+        public var speedMultiplier: Int { self == .quadDoubler ? 2 : 1 }
+    }
+    public let processor: Processor
+    /// `instructionsPerVIATick` and `instructionsPerFrame` for the processor fitted.
+    private let tickInstructions: UInt64
+    private let frameInstructions: UInt64
+
     public init(rom: [UInt8], monitor: DAFB.Monitor = .hiRes640x480,
-                maximumColors: MaximumColors = .millions) throws {
+                maximumColors: MaximumColors = .millions, processor: Processor = .mc68040) throws {
         var prepared = try Self.prepareROM(rom, monitor: monitor, maximumColors: maximumColors)
         // Floppy images go through a replacement .Sony driver and `FloppyPort`; a ROM
         // without a .Sony resource is left alone and has no floppy drive.
@@ -30,6 +44,9 @@ public struct Quadra700 {
         bus = try Quadra700Bus(rom: prepared)
         bus.hasFloppyDrive = floppy
         bus.video.monitor = monitor
+        self.processor = processor
+        tickInstructions = UInt64(Self.instructionsPerVIATick * processor.speedMultiplier)
+        frameInstructions = Self.instructionsPerFrame * UInt64(processor.speedMultiplier)
         // A crash of the guest is the guest's to report: an unassigned opcode and an
         // instruction at an odd address take their exceptions, as on the hardware, and
         // the system shows its error alert. They do not halt the emulator.
@@ -110,8 +127,8 @@ public struct Quadra700 {
     public mutating func step() throws {
         try cpu.step(memory: &bus)
         executedInstructions &+= 1
-        if executedInstructions % UInt64(Self.instructionsPerVIATick) == 0 { bus.tickVIAs() }
-        if executedInstructions % Self.instructionsPerFrame == 0 { bus.frameTick() }
+        if executedInstructions % tickInstructions == 0 { bus.tickVIAs() }
+        if executedInstructions % frameInstructions == 0 { bus.frameTick() }
         let level = bus.via2.interruptRequested ? 2 : bus.via1.interruptRequested ? 1 : 0
         if level != 0 { try cpu.interrupt(level: level, memory: &bus) }
     }
@@ -122,10 +139,10 @@ public struct Quadra700 {
     /// the only things that can change which interrupt is presented.
     public mutating func run(instructions: Int) throws {
         var remaining = instructions
-        let perTick = UInt64(Self.instructionsPerVIATick)
+        let perTick = tickInstructions
         while remaining > 0 {
             let untilTick = perTick - executedInstructions % perTick
-            let untilFrame = Self.instructionsPerFrame - executedInstructions % Self.instructionsPerFrame
+            let untilFrame = frameInstructions - executedInstructions % frameInstructions
             var done = 0
             bus.needsAttention = false
             defer { executedInstructions &+= UInt64(done) }
@@ -133,7 +150,7 @@ public struct Quadra700 {
             remaining -= done
             let now = executedInstructions &+ UInt64(done)
             if now % perTick == 0 { bus.tickVIAs() }
-            if now % Self.instructionsPerFrame == 0 { bus.frameTick() }
+            if now % frameInstructions == 0 { bus.frameTick() }
             let level = bus.via2.interruptRequested ? 2 : bus.via1.interruptRequested ? 1 : 0
             if level != 0 { try cpu.interrupt(level: level, memory: &bus) }
         }
@@ -252,6 +269,7 @@ public struct Quadra700Bus: M68KBus {
         swim.advance(10)
         adb.advance(10, via: &via1)
         scc.advance(10) // SCC timing is in Classic CPU clocks (C7M); one VIA tick = 10.
+        // The sound chip's clock is the tick, whatever the processor fits into one.
         easc.advance(instructions: Quadra700.instructionsPerVIATick)
         updateSoundInterrupt()
     }

@@ -1,7 +1,8 @@
 # Classic command line
 
-The `Classic` executable runs either a **Macintosh Classic** (MC68000, the default)
-or an experimental **Quadra 700** (MC68040), headless or in a window. Both CPU
+The `Classic` executable runs a **Macintosh Classic** (MC68000, the default), an
+experimental **Macintosh Classic II** (MC68030) or an experimental **Quadra 700**
+(MC68040), headless or in a window. The CPU
 cores come from [M68K](https://github.com/AgentiLoop/M68K) 1.1.4 or later.
 
 ```sh
@@ -21,8 +22,8 @@ a window. The same CLI remains available at
 No ROMs or disk images are copied into the bundle. Bundle preferences are separate
 from those of the unbundled executable, so select your ROM and disk on first launch.
 
-Windows remember screen size, turbo, second hard disk, floppy images and CD image
-per model. Explicit command-line options override those defaults. Headless runs
+Windows remember screen size, turbo, the processor upgrade, second hard disk, floppy
+images and CD image per model. Explicit command-line options override those defaults. Headless runs
 do not restore this media or these window settings. Missing images are skipped;
 unreadable or locked remembered auxiliary images leave their drives empty and
 produce a combined startup warning without blocking the other drives. An invalid
@@ -44,8 +45,9 @@ needed the first time or to override what is remembered.
 - **With no arguments at all** a window opens with the machine used last, its ROM and
   its startup disk.
   If no ROM is remembered yet, a file panel asks for one, and the ROM chosen decides
-  the machine: a 512 KiB file starts the Macintosh Classic, a 1 MiB file the Quadra 700.
-- **With a ROM path and no `--machine`** the size of the file decides the machine in
+  the machine: a 512 KiB file starts the Macintosh Classic, or the Classic II when its
+  first four bytes are the Classic II ROM's checksum, 3193670E; a 1 MiB file the Quadra 700.
+- **With a ROM path and no `--machine`** the file decides the machine in
   the same way.
 - **Without a ROM path** the ROM remembered for the machine is used (`--machine`, or
   the Classic). Headless runs use what is remembered but never change it; with nothing
@@ -57,27 +59,28 @@ needed the first time or to override what is remembered.
   opened (for one, another emulator has it open) the window opens without it and says so.
   `--no-disk` opens the window with an empty drive instead; the disk stays remembered
   for the next launch. Headless runs never attach a remembered disk.
-- **In the window**, **Machine > Model** switches between the two machines and
+- **In the window**, **Machine > Model** switches between the three machines and
   **Machine > ROM** changes the ROM; see "Drives and the Machine menu".
 
 A ROM is read once, when the Macintosh is switched on, so changing it restarts the
-Macintosh. Only the A49F9914 (Classic) and 420DBFF3 (Quadra 700) ROMs have been run.
+Macintosh. Only the A49F9914 (Classic), 3193670E (Classic II) and 420DBFF3 (Quadra 700)
+ROMs have been run.
 The stored checksum is verified before execution (the first 256 KiB for Classic,
-the full 1 MiB for Quadra). This rejects corruption in the checked region, not every
+the whole file for the Classic II and the Quadra). This rejects corruption in the checked region, not every
 incompatible ROM or alteration outside that region. The ROM file is never written.
 
 ## Arguments
 
 | Argument | Meaning |
 |---|---|
-| `[ROM path]` | A 512 KiB Macintosh Classic ROM or a 1 MiB Quadra 700 ROM. Optional once a window has remembered one; see above. A lone number that names no file is taken as the instruction limit. |
-| `[instruction limit]` | Optional number of instructions to run. Default 100,000 headless and `0` with `--display`. `0` means unlimited and is accepted with `--display` or for the Quadra; for a long Classic session use a large number such as `9223372036854775807`. |
+| `[ROM path]` | A 512 KiB Macintosh Classic or Classic II ROM, or a 1 MiB Quadra 700 ROM. Optional once a window has remembered one; see above. A lone number that names no file is taken as the instruction limit. |
+| `[instruction limit]` | Optional number of instructions to run. Default 100,000 headless and `0` with `--display`. `0` means unlimited and is accepted with `--display` or for the Quadra and the Classic II; for a long Classic session use a large number such as `9223372036854775807`. |
 
 ## Options
 
 | Option | Classic | Quadra 700 | Meaning |
 |---|---|---|---|
-| `--machine classic\|quadra700` | ✓ | ✓ | Which machine to emulate. Without it, the ROM file's size decides; without a ROM path either, the machine a window used last (headless: the Classic). |
+| `--machine classic\|classic2\|quadra700` | ✓ | ✓ | Which machine to emulate (`classic2` is the Macintosh Classic II, which takes the options in the Classic column except `--resolution`). Without it, the ROM file decides; without a ROM path either, the machine a window used last (headless: the Classic). |
 | `--display` | ✓ | ✓ | Open a window with keyboard, mouse and sound. Without it the run is headless and prints registers at the end. |
 | `--disk <image>` | ✓ | ✓ | Attach a disk image read-only as SCSI ID 0. |
 | `--writable-disk <image>` | ✓ | ✓ | Attach a disk image read/write as SCSI ID 0. The file is changed in place; use a copy. Cannot be combined with `--disk`. |
@@ -88,6 +91,7 @@ incompatible ROM or alteration outside that region. The ROM file is never writte
 | `--cd <image>` | ✓ | ✓ | Start with a CD-ROM image in the drive at SCSI ID 3. |
 | `--floppy <image>`, `--floppy2 <image>` | ✓ | ✓ | Start with a floppy disk image in floppy drive 1 or 2. A startup disk is started from. Any other disk mounts once Mac OS is running, as if it had been inserted then. |
 | `--turbo` | with `--display` | with `--display` | Start unthrottled: as many instructions a second as the host manages, instead of the emulated rate (19.6 million on the Quadra, the 7.8336 MHz clock on the Classic). Guest clocks and timers run fast and sound is muted while it is on. **Machine > Turbo** (Control-Command-T) switches it at any time. |
+| `--cpu-upgrade` | — | ✓ | Fit a Sonnet QuadDoubler, a 50 MHz 68040, in place of the 25 MHz one: 39.2 million instructions per emulated second instead of 19.6. See "Quadra 700 mode". Also **Machine > Sonnet QuadDoubler (50 MHz 68040)**. |
 | `--snapshot <file.png>` | ✓ | ✓ | Save the screen as a PNG when the run ends (instruction limit, halt or STOP). Closing the window does not save one. |
 
 Unknown options, missing values and invalid combinations print an error and exit
@@ -122,6 +126,57 @@ cp -n IMG/macos755-classic-v3-scsi.img IMG/macos755-classic-writable.img
 `800x600` and `1024x768` require the A49F9914 ROM; software that assumes the
 fixed 512×342 screen may not work with them. See `EXPERIMENTAL_VIDEO.md`.
 
+## Macintosh Classic II mode (experimental)
+
+Emulates a Macintosh Classic II: MC68030 with its MMU and the optional MC68882
+(untimed, 2.35 million instructions per emulated second), 10 MiB RAM, the 512×342
+monochrome screen, the Eagle gate array (memory controller, VIA, pseudo-VIA and sound
+FIFO), an Egret for ADB, clock and parameter RAM, NCR 5380 SCSI, an SCC, a CD-ROM
+drive and two floppy drives through the replacement driver. Mac OS 7.5.5 starts up to
+the Finder with keyboard, mouse and the startup sound.
+
+```sh
+# The Classic II ROM names the machine; a disk image a universal ROM accepts
+.build/release/Classic 'ROM/1991-10 - 3193670E - Classic II.ROM' \
+    --disk IMG/macos755-quadra700.img --display
+```
+
+What it is and is not:
+
+- **Startup disk.** Like the Quadra's ROM, this ROM loads a disk's driver only when its
+  partition map entry names the processor `68000` and carries the driver's checksum.
+  The Quadra images here have both; an image made for the Classic alone needs
+  `python3 Tools/fix_driver_checksum.py image` first (it rewrites those two fields).
+- **Egret.** The protocol is emulated, not the 68HC05's firmware: the pseudo commands
+  the ROM and System 7.5.5 were seen to send, ADB with autopoll, the clock, parameter
+  RAM (kept between window launches) and the one-second tick. Delays are invented.
+- **FPU.** The MC68882 is always fitted. The ROM looks for it in CPU space, which this
+  bus cannot tell from RAM, and finds one either way; without one fitted the System
+  stops with error 10 at its first floating-point instruction.
+- **Two stand-ins for the MC68030's pipeline and translation cache**, which the CPU core
+  does not model and this ROM relies on: the `JMP (An)` after a `PMOVE` that turns
+  translation on is made at once, and a root pointer loaded while translation is on
+  waits for the `PMOVE` to TC that follows it (`_SwapMMUMode`).
+- **Speed** is an assumption: three instructions to each VIA clock, from the Classic II
+  being about 60% as fast as a Macintosh SE/30. Turbo ran about 20 million instructions
+  a second on an Apple M4.
+- **ROM patch.** MAME's patch for a fault in this ROM (a jump through a table, taken
+  with 32-bit addressing on) is applied to the copy in memory.
+- **Not there:** the SCC's interrupt, the SWIM chip (floppies go through the replacement
+  driver, as on the other machines), bus errors for empty address space, soft power
+  (the Classic II has a power switch; Shut Down ends at "you may now switch off"),
+  other screen sizes, sound input. Sound volume follows the DFAC byte the System sends.
+- **Tried:** starting up from the Quadra image and from a copy of a Classic image with
+  its driver entry repaired, in headless runs and in a window (2.3 MIPS paced), Return
+  answering an alert and the pointer following the mouse in a test. Applications, 32-bit
+  addressing, writing to a disk, floppies and the CD-ROM drive have not been tried.
+
+Headless diagnostics: `MACCLASSIC_EGRET_TRACE=1` prints every Egret packet,
+`MACCLASSIC_SCSI_TRACE=1` the 5380's register traffic, `MACCLASSIC_WATCH=<lo>-<hi>` the
+registers and the program counters that led to the first instruction in that range,
+`MACCLASSIC_RAM_DUMP=<file>` RAM at the end (the soldered 2 MiB first), and
+`MACCLASSIC_STOP_ON_ILLEGAL=1` halts at an unassigned opcode.
+
 ## Quadra 700 mode (experimental)
 
 Emulates a Quadra 700: MC68040 (untimed, about 19.6 million instructions per
@@ -143,6 +198,20 @@ the Finder, but compatibility is incomplete.
 # Headless benchmark/diagnostic: 150 million instructions, then save the screen
 .build/release/Classic 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' 150000000 \
     --machine quadra700 --disk IMG/macos755-quadra700.img --snapshot /tmp/quadra.png
+```
+
+`--cpu-upgrade` fits a Sonnet QuadDoubler, which ran a 50 MHz MC68040 on the logic
+board's 25 MHz bus. The CPU core counts no cycles, so the upgrade is modelled as twice
+the instructions in the same emulated time (39,168,000 a second), memory and device
+accesses included: the most the card could give, not a measurement of one. Timers,
+video, sound and the clock keep their rates, so the Macintosh runs programs faster
+without its clock running fast, unlike `--turbo`. The host has to manage that rate; an
+Apple M4 does. Headless, the same emulated time takes twice the instruction limit.
+
+```sh
+# QuadDoubler in a window
+.build/release/Classic 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' \
+    --machine quadra700 --disk IMG/macos755-quadra700.img --display --cpu-upgrade
 ```
 
 `1024x768` patches an in-memory copy of the 420DBFF3 ROM and gives the DAFB 4 MB
@@ -179,7 +248,7 @@ at a halt, to `~/Library/Logs/MacClassic/Quadra700.log` or `MacintoshClassic.log
 
 | Machine menu | What it does |
 |---|---|
-| Model | Macintosh Classic or Quadra 700; the one running is checked. Choosing the other switches the first off, takes its disks out of the drives and starts the other in the same window from the ROM it last used (a file panel asks the first time) and from the startup disk it last had; without one the drives start out empty. If Mac OS still has a writable disk mounted, the same warning as at Quit appears first. The screen size carries over when the other machine has it too. |
+| Model | Macintosh Classic, Macintosh Classic II or Quadra 700; the one running is checked. Choosing another switches the first off, takes its disks out of the drives and starts the other in the same window from the ROM it last used (a file panel asks the first time) and from the startup disk it last had; without one the drives start out empty. If Mac OS still has a writable disk mounted, the same warning as at Quit appears first. The screen size carries over when the other machine has it too. |
 | ROM | Names the ROM in use and its checksum. **Choose ROM…** and **Recent ROMs** (those of this machine's size) build the machine again around another ROM and restart it after asking; hard disks, floppy disks and the CD stay in their drives. A file of the wrong size is refused. So is any ROM but the exact one at `800x600` or `1024x768`, which are patches for that ROM. |
 | Floppy Drive 1, Floppy Drive 2 | One submenu for each floppy drive, with the four items below. |
 | ↳ New Disk… | Creates a floppy image (1.4 MB or 800K) already formatted for Mac OS under the name you give, and inserts it in that drive. No initializing in Mac OS is needed. |
@@ -192,6 +261,7 @@ at a halt, to `~/Library/Logs/MacClassic/Quadra700.log` or `MacintoshClassic.log
 | Startup Hard Disk…, Second Hard Disk…, Recent Hard Disks, Remove Second Hard Disk | Changes the image at SCSI ID 0 or 1. Mac OS finds hard disks when it starts, so each of these restarts the Macintosh after asking. Images are written in place when the file is writable. |
 | Restart Macintosh (⌃⌘R) | The reset switch. Also starts the machine again after a halt or Shut Down. |
 | Turbo (⌃⌘T) | Unthrottled speed; see `--turbo`. |
+| Sonnet QuadDoubler (50 MHz 68040) | Quadra 700 only; checked while fitted. Fits or takes out the processor upgrade (`--cpu-upgrade`) and restarts the Macintosh after asking, as a change of ROM does; the disks stay in their drives. |
 
 How the drives work:
 

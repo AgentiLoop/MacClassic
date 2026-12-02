@@ -31,12 +31,19 @@ private final class RestartMenuEngine: MachineEngine {
 }
 
 /// A machine that never runs: the reset vectors alone satisfy the ROM checks.
-private func idleMachine(_ model: MachineModel) throws -> any MediaMachine {
+func idleMachine(_ model: MachineModel) throws -> any MediaMachine {
     var rom = [UInt8](repeating: 0, count: model.romSize)
-    rom.replaceSubrange(0..<8, with: model == .classic
-        ? [0, 0, 0x20, 0, 0, 0x40, 0, 0x10]
-        : [0, 0, 0x20, 0, 0x40, 0x80, 0, 0x10])
-    return model == .classic ? try MacintoshClassic(rom: rom) : try Quadra700(rom: rom)
+    switch model {
+    case .classic:
+        rom.replaceSubrange(0..<8, with: [0, 0, 0x20, 0, 0, 0x40, 0, 0x10])
+        return try MacintoshClassic(rom: rom)
+    case .classicII:
+        rom.replaceSubrange(0..<8, with: [0, 0, 0x20, 0, 0, 0xA0, 0, 0x10])
+        return try MacintoshClassicII(rom: rom)
+    case .quadra700:
+        rom.replaceSubrange(0..<8, with: [0, 0, 0x20, 0, 0x40, 0x80, 0, 0x10])
+        return try Quadra700(rom: rom)
+    }
 }
 
 /// Runs `body` with the display's alerts answered by the button titled `button`, in place
