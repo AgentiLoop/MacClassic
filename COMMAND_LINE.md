@@ -254,7 +254,7 @@ entry is a reference-decoder comparison, not an old-versus-new live-path result.
 | Status | Meaning |
 |---|---|
 | 0 | Instruction limit reached or CPU stopped. This does not mean the Mac booted. |
-| 1 | Execution halted with a diagnostic (registers and recent PCs are printed). |
+| 1 | Execution halted with a diagnostic (registers and recent PCs are printed). On the Quadra 700 a guest's illegal-instruction, line F and address-error exceptions go to the guest instead. |
 | 2 | Bad arguments, or the ROM, disk image or snapshot could not be loaded/saved. |
 
 In `--display` mode the status is 0 when the window's run loop returns.

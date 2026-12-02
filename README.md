@@ -4,7 +4,7 @@
 
 A Macintosh Classic emulator in Swift, with an experimental Quadra 700 mode.
 The 68000 and 68040 CPU cores come from the
-[M68K](https://github.com/AgentiLoop/M68K) package (1.1.4 or later), fetched by
+[M68K](https://github.com/AgentiLoop/M68K) package (1.2.0 or later), fetched by
 Swift Package Manager. Macintosh-specific memory and devices stay in this repository.
 The emulator remains incomplete; passing tests or exhausting an instruction
 budget does not establish full hardware or application compatibility.
@@ -66,6 +66,12 @@ startup is attempted automatically in display mode; failure is logged without
 preventing the window from running, and sound starts again after its output device
 changes (`Sources/Classic/ClassicAudio.swift`). Emulation runs on its own thread, paced to the
 machine's clock (`Sources/Classic/MachineEmulator.swift`).
+
+On the Quadra 700 an unassigned opcode, a line F opcode that no coprocessor answers and an
+instruction at an odd address take their exceptions through the guest's vectors, as on the
+hardware, so a crash of the guest is reported by Mac OS rather than halting the emulator
+(`Sources/MacClassicCore/Quadra700.swift`, `Tests/MacClassicCoreTests/QuadraGuestExceptionTests.swift`).
+The Classic's 68000 takes them the same way by default (M68K 1.2.0; the Classic code sets nothing).
 
 Headless exit codes are 0 for normal completion/STOP, 1 for an execution diagnostic,
 and 2 for argument/load/snapshot errors. Display mode returns 0 when its run loop
