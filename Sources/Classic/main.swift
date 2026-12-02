@@ -27,8 +27,9 @@ var display = false
 var snapshot: String?
 var diskPath: String?
 var writableDisk = false
+var noDisk = false
 var machineName: String?
-let usage = "Usage: Classic [ROM path] [instruction limit: default unlimited with --display, otherwise 100000; 0 = unlimited] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] [--turbo (with --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]\nWithout a ROM path the ROM last used in a window is used; with --display and none remembered, a file panel asks. Without --machine a ROM path decides by the file's size (512 KiB Classic, 1 MiB Quadra 700). With no arguments at all a window opens with the machine used last."
+let usage = "Usage: Classic [ROM path] [instruction limit: default unlimited with --display, otherwise 100000; 0 = unlimited] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img | --no-disk (with --display: do not attach the startup disk last used)] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] [--turbo (with --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]\nWithout a ROM path the ROM last used in a window is used; with --display and none remembered, a file panel asks. Without --machine a ROM path decides by the file's size (512 KiB Classic, 1 MiB Quadra 700). With no arguments at all a window opens with the machine used last."
 var resolution: String?
 var maximumColors: Quadra700.MaximumColors?
 var turbo = false
@@ -63,6 +64,7 @@ while index < arguments.count {
             exit(2)
         }
         resolution = arguments[index]
+    case "--no-disk": noDisk = true
     case "--disk", "--writable-disk":
         guard diskPath == nil else {
             print("Choose exactly one --disk or --writable-disk image.")
@@ -119,6 +121,11 @@ if turbo && !display {
     exit(2)
 }
 
+if noDisk && diskPath != nil {
+    print("--no-disk cannot be combined with --disk or --writable-disk.")
+    exit(2)
+}
+
 /// Which machine and which ROM: what the command line says, else what a window last used,
 /// else (in a window) what the user picks.
 let setup: MachineSetup = MainActor.assumeIsolated {
@@ -157,9 +164,10 @@ if maximumColors != nil && (setup.model != .quadra700 || resolution != "1024x768
 }
 
 /// A window given no startup disk gets the one this machine last had in a window, attached
-/// as it was then. Headless runs do not: a run from the ROM alone is a use of its own, and
-/// nothing on its command line asked for an image to be written.
-let lastDisk = display && diskPath == nil ? setup.model.rememberedStartupDisk : nil
+/// as it was then, unless --no-disk asks for an empty drive. Headless runs do not: a run
+/// from the ROM alone is a use of its own, and nothing on its command line asked for an
+/// image to be written.
+let lastDisk = display && diskPath == nil && !noDisk ? setup.model.rememberedStartupDisk : nil
 var startupNotice: (String, String)?
 if let lastDisk {
     diskPath = lastDisk.url.path

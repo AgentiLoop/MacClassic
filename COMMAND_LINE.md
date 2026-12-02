@@ -32,8 +32,8 @@ needed the first time or to override what is remembered.
   from **Machine > Startup Hard Disk…**. It is attached as it was then: a disk given with
   `--disk` stays read-only. If the image is gone the drive is empty; if it cannot be
   opened (for one, another emulator has it open) the window opens without it and says so.
-  There is no option yet to open a window with an empty drive once a disk is remembered.
-  Headless runs never attach a remembered disk.
+  `--no-disk` opens the window with an empty drive instead; the disk stays remembered
+  for the next launch. Headless runs never attach a remembered disk.
 - **In the window**, **Machine > Model** switches between the two machines and
   **Machine > ROM** changes the ROM; see "Drives and the Machine menu".
 
@@ -59,6 +59,7 @@ file is never written.
 | `--display` | ✓ | ✓ | Open a window with keyboard, mouse and sound. Without it the run is headless and prints registers at the end. |
 | `--disk <image>` | ✓ | ✓ | Attach a disk image read-only as SCSI ID 0. |
 | `--writable-disk <image>` | ✓ | ✓ | Attach a disk image read/write as SCSI ID 0. The file is changed in place; use a copy. Cannot be combined with `--disk`. |
+| `--no-disk` | ✓ | ✓ | With `--display`, start with nothing at SCSI ID 0 instead of the startup disk the machine last used. It does not forget that disk, and it does not apply to a machine switched to later with **Machine > Model**. Without `--display` it changes nothing, since headless runs attach only what is named. Cannot be combined with `--disk` or `--writable-disk`. |
 | `--resolution <WxH>` | `512x342` (default), `800x600`, `1024x768` | `640x480` (default), `1024x768` | Screen size. Non-default sizes patch an in-memory copy of the ROM and require the exact supported ROM. |
 | `--thousands` / `--millions` | — | with `--resolution 1024x768` | Deepest colour mode offered at 1024×768 (default `--millions`). Only one can be given. |
 | `--second-disk <image>` | ✓ | ✓ | Attach a second hard disk image as SCSI ID 1, written in place when the file is writable. |
