@@ -216,32 +216,55 @@ if let lastDisk {
 /// `machine` and returns what the window's title should name.
 @MainActor func attachMedia<Machine: MediaMachine>(to machine: inout Machine) throws -> MachineDisplay.Media {
     var media = MachineDisplay.Media(boot: diskPath.map { URL(fileURLWithPath: $0) })
+    func unavailable(_ error: Error, path: String, option: String) throws {
+        // Explicit paths remain errors; only restored preferences are optional.
+        guard display && !arguments.contains(option) else { throw error }
+        let message = "\(path): \(error.localizedDescription) The drive was left empty."
+        print(message)
+        if let previous = startupNotice {
+            startupNotice = (previous.0, previous.1 + "\n\n" + message)
+        } else {
+            startupNotice = ("Remembered media could not be opened", message)
+        }
+    }
     if let secondDiskPath {
-        // Written in place when the file allows it, like a disk attached from the menu.
-        let url = URL(fileURLWithPath: secondDiskPath)
-        let disk = FileManager.default.isWritableFile(atPath: secondDiskPath) ? try SCSIDisk(writableImageAt: url)
-            : try SCSIDisk(image: Array(try Data(contentsOf: url)))
-        machine.attachHardDisk(disk, id: 1)
-        media.second = url
-        print("Attached \(disk.writable ? "WRITABLE" : "read-only") SCSI ID 1: \(secondDiskPath)")
+        do {
+            // Written in place when the file allows it, like a disk attached from the menu.
+            let url = URL(fileURLWithPath: secondDiskPath)
+            let disk = FileManager.default.isWritableFile(atPath: secondDiskPath) ? try SCSIDisk(writableImageAt: url)
+                : try SCSIDisk(image: Array(try Data(contentsOf: url)))
+            machine.attachHardDisk(disk, id: 1)
+            media.second = url
+            print("Attached \(disk.writable ? "WRITABLE" : "read-only") SCSI ID 1: \(secondDiskPath)")
+        } catch {
+            try unavailable(error, path: secondDiskPath, option: "--second-disk")
+        }
     }
     if let cdPath {
-        let url = URL(fileURLWithPath: cdPath)
-        machine.apply(.insertCD(try MediaFile(url: url)))
-        media.cd = url.lastPathComponent
-        print("CD-ROM (SCSI ID \(NCR53C96.cdromID)): \(cdPath)")
+        do {
+            let url = URL(fileURLWithPath: cdPath)
+            machine.apply(.insertCD(try MediaFile(url: url)))
+            media.cd = url.lastPathComponent
+            print("CD-ROM (SCSI ID \(NCR53C96.cdromID)): \(cdPath)")
+        } catch {
+            try unavailable(error, path: cdPath, option: "--cd")
+        }
     }
     for (drive, path) in floppyPaths.enumerated() {
         guard let path else { continue }
-        guard machine.hasFloppyDrive else {
-            print("This ROM has no .Sony driver to replace, so there are no floppy drives.")
-            exit(2)
+        do {
+            guard machine.hasFloppyDrive else {
+                throw NSError(domain: "MacClassic", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                    "This ROM has no .Sony driver to replace, so there are no floppy drives."])
+            }
+            let url = URL(fileURLWithPath: path)
+            let disk = try FloppyDisk(url: url)
+            machine.apply(.insertFloppy(disk, drive: drive))
+            media.floppies[drive] = url
+            print("Floppy drive \(drive + 1)\(disk.locked ? " (locked)" : ""): \(path)")
+        } catch {
+            try unavailable(error, path: path, option: drive == 0 ? "--floppy" : "--floppy2")
         }
-        let url = URL(fileURLWithPath: path)
-        let disk = try FloppyDisk(url: url)
-        machine.apply(.insertFloppy(disk, drive: drive))
-        media.floppies[drive] = url
-        print("Floppy drive \(drive + 1)\(disk.locked ? " (locked)" : ""): \(path)")
     }
     return media
 }
