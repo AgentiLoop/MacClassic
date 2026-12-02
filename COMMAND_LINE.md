@@ -2,7 +2,7 @@
 
 The `Classic` executable runs either a **Macintosh Classic** (MC68000, the default)
 or an experimental **Quadra 700** (MC68040), headless or in a window. Both CPU
-cores come from [M68K](https://github.com/AgentiLoop/M68K) 1.1.0 or later.
+cores come from [M68K](https://github.com/AgentiLoop/M68K) 1.1.4 or later.
 
 ```sh
 swift build -c release
@@ -11,6 +11,27 @@ swift build -c release
 ```
 
 ROMs and disk images are not included; supply your own.
+
+## App bundle
+
+Run `python3 Tools/build_app.py` to create `.build/MacClassic.app`, signed locally
+with an ad-hoc signature (not notarized for distribution). Double-click it to open
+a window. The same CLI remains available at
+`.build/MacClassic.app/Contents/MacOS/Classic`; all options below still apply.
+No ROMs or disk images are copied into the bundle. Bundle preferences are separate
+from those of the unbundled executable, so select your ROM and disk on first launch.
+
+Windows remember screen size, turbo, second hard disk, floppy images and CD image
+per model. Explicit command-line options override those defaults. Headless runs
+do not restore this media or these window settings. Missing images are skipped;
+an unreadable or locked auxiliary image currently prevents a window launch.
+Use **View > Screen Size** to change resolution (with a confirmed restart).
+PRAM's 256 bytes are saved per model when the emulation worker stops and restored
+on its next window launch. Force-killing the process does not guarantee saving.
+Concurrent windows of the same model use the last PRAM state saved.
+Physical CD devices are not remembered. `--no-disk` still suppresses only SCSI ID 0.
+Logs now have separate model/process/session filenames in `~/Library/Logs/MacClassic`;
+**View > Show Log in Finder** reveals the current file. Old logs are not auto-deleted.
 
 ## Which Macintosh, which ROM and which startup disk
 
@@ -39,10 +60,9 @@ needed the first time or to override what is remembered.
 
 A ROM is read once, when the Macintosh is switched on, so changing it restarts the
 Macintosh. Only the A49F9914 (Classic) and 420DBFF3 (Quadra 700) ROMs have been run.
-A file of the right size that is not a working ROM for the machine is accepted and
-then does not start up: a copy of the Quadra ROM with one byte changed left the screen
-blank. Choose the previous ROM again from **Machine > ROM > Recent ROMs**. The ROM
-file is never written.
+The stored checksum is verified before execution (the first 256 KiB for Classic,
+the full 1 MiB for Quadra). This rejects corruption in the checked region, not every
+incompatible ROM or alteration outside that region. The ROM file is never written.
 
 ## Arguments
 
