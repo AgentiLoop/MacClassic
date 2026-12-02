@@ -133,9 +133,14 @@ class Volume:
         for key, value in leaves(self.extents_tree):
             number, kind, start = extent_key(key)
             self.overflow[number, kind].append((start, extents(value[:12])))
-        if any(number in (3, 4) for number, _ in self.overflow):
-            raise Unrepairable("the catalog or extents file is fragmented into overflow extents")
+        if any(number == 3 for number, _ in self.overflow):
+            raise Unrepairable("the extents file is fragmented into overflow extents")
         self.catalog_extents = extents(m["ctextrec"])
+        # A catalog that has outgrown its three extents continues in the extents tree. It
+        # can be read and checked; repair, which rewrites the catalog in place, declines.
+        self.catalog_overflowed = (4, 0) in self.overflow
+        for _, more in sorted(self.overflow.pop((4, 0), [])):
+            self.catalog_extents += more
         self.catalog_tree = self.fork(self.catalog_extents, m["ctflsize"])
         self.catalog = leaves(self.catalog_tree)
 
@@ -353,6 +358,8 @@ def repair(data):
     """Return (repaired volume, list of changes); raise Unrepairable rather than guess."""
     data = bytearray(data)
     volume = Volume(data)
+    if volume.catalog_overflowed:
+        raise Unrepairable("the catalog file continues in overflow extents, which this tool checks but cannot rewrite")
     m, changes = volume.mdb, []
     folders, files, threaded, roots, short = {}, {}, set(), [], 0
     for key, value in volume.catalog:
