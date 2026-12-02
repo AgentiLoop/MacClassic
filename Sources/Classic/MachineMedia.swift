@@ -275,46 +275,54 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         media = Media()
         floppySeen = floppySeen.map { _ in true }
         cdSeen = true
-        var failure: (String, String)?
+        var failures = [String]()
         if let last {
             do {
                 // The new machine is not running yet, so the disk is attached at once.
                 machine.apply(.attachHardDisk(try last.open(), id: 0))
                 media.boot = last.url
             } catch {
-                failure = last.failure(error)
+                let failure = last.failure(error)
+                failures.append("\(failure.0). \(failure.1)")
             }
         }
-        let defaults = UserDefaults.standard
-        func savedURL(_ key: String) -> URL? {
-            guard let path = defaults.string(forKey: "\(key).\(model.rawValue)"),
-                  FileManager.default.fileExists(atPath: path) else { return nil }
-            return URL(fileURLWithPath: path)
-        }
-        do {
-            if let url = savedURL("SecondDisk") {
-                machine.apply(.attachHardDisk(try openDisk(url), id: 1))
-                media.second = url
-            }
-            if let url = savedURL("CDImage") {
-                machine.apply(.insertCD(try MediaFile(url: url)))
-                media.cd = url.lastPathComponent
-            }
-            if machine.media.hasFloppyDrive {
-                for drive in media.floppies.indices {
-                    if let url = savedURL("Floppy\(drive)") {
-                        machine.apply(.insertFloppy(try FloppyDisk(url: url), drive: drive))
-                        media.floppies[drive] = url
-                    }
-                }
-            }
-        } catch {
-            failure = ("Some remembered media could not be opened", error.localizedDescription)
-        }
+        failures += Self.restoreAuxiliaryMedia(for: model, on: machine, media: &media)
         install(machine, setup: new)
         model.remember(rom: rom)
         log.write("Switched from the \(old). ROM: \(rom.path). Startup disk: \(media.boot?.path ?? "none").")
-        if let failure { alert(failure.0, failure.1) }
+        if !failures.isEmpty { alert("Some remembered media could not be opened", failures.joined(separator: "\n\n")) }
+    }
+
+    /// Restores each drive independently before the new machine starts running.
+    static func restoreAuxiliaryMedia(for model: MachineModel, on machine: any MachineEngine,
+                                      media: inout Media, defaults: UserDefaults = .standard) -> [String] {
+        var failures = [String]()
+        func restore(_ key: String, _ attach: (URL) throws -> Void) {
+            guard let path = defaults.string(forKey: "\(key).\(model.rawValue)"),
+                  FileManager.default.fileExists(atPath: path) else { return }
+            let url = URL(fileURLWithPath: path)
+            do { try attach(url) } catch {
+                failures.append("\(key): \(url.lastPathComponent) could not be opened. \(error.localizedDescription)")
+            }
+        }
+        restore("SecondDisk") { url in
+            let disk = try StartupDisk(url: url, writable: FileManager.default.isWritableFile(atPath: url.path)).open()
+            machine.apply(.attachHardDisk(disk, id: 1))
+            media.second = url
+        }
+        restore("CDImage") { url in
+            machine.apply(.insertCD(try MediaFile(url: url)))
+            media.cd = url.lastPathComponent
+        }
+        if machine.media.hasFloppyDrive {
+            for drive in media.floppies.indices {
+                restore("Floppy\(drive)") { url in
+                    machine.apply(.insertFloppy(try FloppyDisk(url: url), drive: drive))
+                    media.floppies[drive] = url
+                }
+            }
+        }
+        return failures
     }
 
     // MARK: New disks
