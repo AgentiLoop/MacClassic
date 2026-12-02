@@ -36,6 +36,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
         turboItem.target = self
         turboItem.state = emulator.isTurbo ? .on : .off
         add("Machine", [
+            item("New Floppy Disk…", #selector(newFloppy)),
             item("Insert Floppy Disk…", #selector(chooseFloppy), "f"),
             recent("RecentFloppyDisks"),
             item("Eject Floppy Disk", #selector(ejectFloppy)),
@@ -45,6 +46,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
             discs,
             item("Eject CD-ROM", #selector(ejectCD)),
             .separator(),
+            item("New Hard Disk…", #selector(newHardDisk)),
             item("Startup Hard Disk…", #selector(chooseStartupDisk)),
             item("Second Hard Disk…", #selector(chooseSecondDisk)),
             recent("RecentHardDisks"),
@@ -61,7 +63,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
-        case #selector(chooseFloppy): return drives.hasFloppyDrive
+        case #selector(chooseFloppy), #selector(newFloppy): return drives.hasFloppyDrive
         case #selector(ejectFloppy): return media.floppy != nil
         case #selector(ejectCD): return media.cd != nil
         case #selector(removeSecondDisk): return media.second != nil
@@ -156,6 +158,103 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    // MARK: New disks
+
+    /// Asks where to save a new image, what Mac OS should call the volume and how big it
+    /// is. The panel starts beside the startup disk's image with a name that is free, so
+    /// that Save alone gives a usable disk. Nil when cancelled or refused.
+    private func askForNewDisk(title: String, message: String, file: String, volume: String,
+                               sizes: [(title: String, value: Int)], selected: Int) -> (url: URL, name: String, size: Int)? {
+        imageView.releaseInput()
+        let panel = NSSavePanel()
+        panel.title = title
+        panel.message = message
+        panel.canCreateDirectories = true
+        let directory = (media.boot ?? media.second)?.deletingLastPathComponent()
+        panel.directoryURL = directory
+        var fileName = "\(file).img", number = 2
+        while let directory, FileManager.default.fileExists(atPath: directory.appendingPathComponent(fileName).path) {
+            fileName = "\(file) \(number).img"
+            number += 1
+        }
+        panel.nameFieldStringValue = fileName
+        let name = NSTextField(string: volume)
+        name.setAccessibilityLabel("Name in Mac OS")
+        name.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        let size = NSPopUpButton()
+        size.setAccessibilityLabel("Size")
+        sizes.forEach { size.addItem(withTitle: $0.title) }
+        size.selectItem(at: selected)
+        let grid = NSGridView(views: [[NSTextField(labelWithString: "Name in Mac OS:"), name], [NSTextField(labelWithString: "Size:"), size]])
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 76))
+        box.addSubview(grid)
+        NSLayoutConstraint.activate([grid.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+                                     grid.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
+        panel.accessoryView = box
+        guard panel.runModal() == .OK, var url = panel.url else { return nil }
+        if url.pathExtension.isEmpty {
+            url.appendPathExtension("img")
+            // The panel only asked about replacing the name as typed.
+            guard !FileManager.default.fileExists(atPath: url.path) else {
+                alert("\(url.lastPathComponent) already exists", "Choose another name.")
+                return nil
+            }
+        }
+        let inUse = [media.boot, media.second, media.floppy].compactMap { $0?.standardizedFileURL.path }
+        guard !inUse.contains(url.standardizedFileURL.path) else {
+            alert("\(url.lastPathComponent) is in a drive", "A new disk cannot replace an image the Macintosh is using.")
+            return nil
+        }
+        guard HFSFormat.nameBytes(name.stringValue) != nil else {
+            alert("Mac OS cannot use the name “\(name.stringValue)”", HFSFormat.FormatError.invalidName.localizedDescription)
+            return nil
+        }
+        return (url, name.stringValue, sizes[size.indexOfSelectedItem].value)
+    }
+
+    /// Creates a formatted floppy disk image and puts it in the drive.
+    @objc func newFloppy() {
+        // Asked first, so that no image is left behind by a change of mind.
+        guard mayReplaceFloppy(), let new = askForNewDisk(title: "New Floppy Disk", message: "Creates an empty floppy disk image, formatted for Mac OS, and inserts it.",
+                                      file: "New Floppy", volume: "New Floppy",
+                                      sizes: [("1.4 MB (high density)", 2880), ("800K (double-sided)", 1600)], selected: 0) else { return }
+        do {
+            try Data(HFSFormat.emptyVolume(named: new.name, sectors: new.size)).write(to: new.url, options: .atomic)
+            log.write("New floppy disk “\(new.name)”, \(new.size / 2) K: \(new.url.path)")
+            insertFloppy(new.url, confirmed: true)
+        } catch {
+            alert("The floppy disk image could not be created", error.localizedDescription)
+        }
+    }
+
+    /// Creates a formatted hard disk image and attaches it as the second hard disk. The
+    /// disk driver every SCSI disk carries is copied from a disk that is attached now.
+    @objc func newHardDisk() {
+        guard let source = media.boot ?? media.second else {
+            return alert("A new hard disk needs a hard disk to copy from",
+                         "Every SCSI hard disk carries Apple's disk driver, which is copied from a disk that is attached. Choose Machine > Startup Hard Disk first.")
+        }
+        guard let new = askForNewDisk(title: "New Hard Disk",
+                                      message: "Creates an empty hard disk image, formatted for Mac OS, and attaches it as the second hard disk. The Macintosh restarts to find it.",
+                                      file: "New Hard Disk", volume: "New Disk",
+                                      sizes: [20, 40, 80, 160, 320].map { ("\($0) MB", $0) }, selected: 1) else { return }
+        do {
+            let driver = try HardDiskImage.driver(from: MediaFile(url: source))
+            try Data(HardDiskImage.make(volumeName: new.name, megabytes: new.size, driver: driver)).write(to: new.url, options: .atomic)
+            log.write("New hard disk “\(new.name)”, \(new.size) MB, driver from \(source.lastPathComponent): \(new.url.path)")
+            remember(new.url, in: "RecentHardDisks")
+            changeDisk(id: 1, to: new.url, what: "Attach \(new.url.lastPathComponent)\(media.second == nil ? "" : " in place of \(media.second!.lastPathComponent)")")
+        } catch HFSFormat.FormatError.noDriver {
+            alert("\(source.lastPathComponent) has no disk driver to copy",
+                  "A new hard disk needs the driver partition of a partitioned SCSI disk image. Attach one as the startup disk and try again.")
+        } catch {
+            alert("The hard disk image could not be created", error.localizedDescription)
+        }
+    }
+
     // MARK: Floppy
 
     @objc func chooseFloppy() {
@@ -164,10 +263,15 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
         }
     }
 
-    func insertFloppy(_ url: URL) {
-        guard !drives.floppyHeld || confirm("Mac OS is using the floppy disk in the drive",
+    /// The user agrees to lose the floppy disk Mac OS has mounted, or there is none.
+    private func mayReplaceFloppy() -> Bool {
+        !drives.floppyHeld || confirm("Mac OS is using the floppy disk in the drive",
                                             "Replacing it now is like pulling a disk out of the drive: Mac OS may ask for it back, and changes it has not written are lost. Drag the disk to the Trash in Mac OS first.",
-                                            button: "Replace Anyway") else { return }
+                                            button: "Replace Anyway")
+    }
+
+    func insertFloppy(_ url: URL, confirmed: Bool = false) {
+        guard confirmed || mayReplaceFloppy() else { return }
         do {
             let disk = try FloppyDisk(url: url)
             guard disk.blockCount <= 5760 else {
