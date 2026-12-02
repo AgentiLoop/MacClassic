@@ -182,6 +182,26 @@ recorded under a name that does not exist. `Tools/build_desktop_import.py` and
 so new images do not carry the short records. Images built earlier do until they
 are repaired; the check reports them.
 
+**Please insert the disk: System 7.5.5 Update** at startup, or **Sorry, a system error
+occurred. "General Controls"** (address error on the Classic, bus error on the Quadra)
+on an image that worked before the floppy drives existed, comes from aliases the
+system installers left in `System Folder:Apple Menu Items:Recent Applications` and
+`Recent Documents`. They point at the installers' disks. Apple Menu Options resolves
+every alias in its folder when it finds the folder changed at startup, which is the
+case for an image that has not started up since the install or that `machfs` rebuilt.
+For an absent ejectable disk the Alias Manager then asks for the disk if the machine
+has a floppy drive; so early in startup the dialog can end in the system error instead.
+Remove those aliases, and nothing else, with:
+
+```sh
+python3 Tools/repair_hfs.py IMG/my-disk.img --remove-stale-aliases
+```
+
+It deletes the alias files under Apple Menu Items whose target volume has another
+name and another creation date than the image's own, repairs as above, and leaves
+the previous bytes in `my-disk.img.before-alias-removal`. Both image tools now leave
+such aliases out of the images they build.
+
 Limits and behavior (`Sources/MacClassicCore/DesktopTransfer.swift:7–109`;
 `Tools/DesktopImport.c:81–139`):
 

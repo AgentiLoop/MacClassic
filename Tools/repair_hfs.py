@@ -3,6 +3,9 @@
 
     repair_hfs.py IMAGE             list problems; exit status 1 if there are any
     repair_hfs.py IMAGE --repair    fix them in place; IMAGE.before-repair keeps the old bytes
+    repair_hfs.py IMAGE --remove-stale-aliases
+                                    delete Apple-menu aliases that point at other disks (and
+                                    repair); IMAGE.before-alias-removal keeps the old bytes
 
 Shut the guest down and quit the emulator first: a running emulator holds a lock on its
 image and this tool refuses to read or write it. Standard library only.
@@ -19,6 +22,14 @@ Mac OS renames in place, assuming the full Str31 field. When something renames t
 volume to each Recent Items alias's volume name and back at startup), the root thread ends
 up naming a directory that does not exist, and the Finder reports: The disk "Untitled"
 cannot be used, because it cannot be found.
+
+Why stale aliases matter: installing a system leaves aliases to the installer's disks in
+System Folder:Apple Menu Items:Recent Applications and Recent Documents. When Apple Menu
+Options finds its folder changed at startup (a volume never started up since the install,
+or rebuilt by machfs) it resolves every alias there. For one whose disk is ejectable and
+absent the Alias Manager, in a machine with a floppy drive, asks: Please insert the disk.
+That early in startup the dialog can instead end in a system error named for whichever
+extension is loading (General Controls). --remove-stale-aliases deletes those aliases.
 """
 import argparse
 import collections
@@ -159,6 +170,77 @@ class Volume:
                     for _, more in sorted(self.overflow.get((number, kind), [])):
                         runs += more
                     yield name, label, runs, struct.unpack_from(">L", value, length_at)[0]
+
+
+def alias_target(resources):
+    """(volume name, volume creation date) from the 'alis' resource of an alias file's resource fork."""
+    try:
+        data, map_at = struct.unpack_from(">LL", resources)
+        types = map_at + struct.unpack_from(">H", resources, map_at + 24)[0]
+        for index in range(struct.unpack_from(">H", resources, types)[0] + 1):
+            kind, _, references = struct.unpack_from(">4sHH", resources, types + 2 + index * 8)
+            if kind == b"alis":
+                at = data + int.from_bytes(resources[types + references + 5:types + references + 8], "big") + 4
+                return resources[at + 11:at + 11 + resources[at + 10]], struct.unpack_from(">L", resources, at + 38)[0]
+    except (struct.error, IndexError):
+        pass
+    return None
+
+
+def is_stale(resources, volume_name, created):
+    """Whether an alias file points at a volume with another name and another creation date."""
+    target = alias_target(resources)
+    return target is not None and target[0] != volume_name and target[1] != created
+
+
+def stale_aliases(volume):
+    """(file number, path, target volume) of aliases to other volumes under Apple Menu Items."""
+    m = volume.mdb
+    system, = struct.unpack_from(">L", m["fndrinfo"])
+    folders = {struct.unpack_from(">L", value, 6)[0]: (struct.unpack_from(">L", key, 1)[0], key[6:6 + key[5]])
+               for key, value in volume.catalog if value[0] == 1}
+
+    def path(number):
+        names = []
+        while number in folders and number != system and len(names) < 100:
+            names.append(folders[number][1])
+            number = folders[number][0]
+        return names[::-1] if number == system else None
+
+    result = []
+    for key, value in volume.catalog:
+        if value[0] != 2 or not struct.unpack_from(">H", value, 12)[0] & 0x8000:
+            continue
+        inside = path(struct.unpack_from(">L", key, 1)[0])
+        if not inside or inside[0] != b"Apple Menu Items":
+            continue
+        number, = struct.unpack_from(">L", value, 20)
+        runs = extents(value[86:98])
+        for _, more in sorted(volume.overflow.get((number, 0xFF), [])):
+            runs += more
+        resources = volume.fork(runs, struct.unpack_from(">L", value, 36)[0])
+        if is_stale(resources, m["vn"], m["crdate"]):
+            where = b":".join(inside + [key[6:6 + key[5]]]).decode("mac_roman")
+            result.append((number, where, alias_target(resources)[0].decode("mac_roman")))
+    return result
+
+
+def drop_stale_aliases(volume):
+    """The same for a machfs volume that is about to be written; returns the paths deleted, as tuples of names."""
+    dropped = []
+
+    def visit(folder, path):
+        for name, item in list(folder.items()):
+            if hasattr(item, "items"):
+                visit(item, path + [name])
+            elif item.flags & 0x8000 and is_stale(item.rsrc, volume.name.encode("mac_roman"), volume.crdate):
+                del folder[name]
+                dropped.append((*path, name))
+
+    menu = volume.get("System Folder", {}).get("Apple Menu Items")
+    if menu is not None:
+        visit(menu, ["System Folder", "Apple Menu Items"])
+    return dropped
 
 
 def tree_problems(tree, name, order):
@@ -354,13 +436,24 @@ def build_catalog(records, minimum, per_block):
     return bytes(tree)
 
 
-def repair(data):
-    """Return (repaired volume, list of changes); raise Unrepairable rather than guess."""
+def repair(data, remove=()):
+    """Return (repaired volume, list of changes); raise Unrepairable rather than guess.
+
+    `remove` lists (file number, path, ...) entries, as `stale_aliases` returns them, of
+    files to delete along the way.
+    """
     data = bytearray(data)
     volume = Volume(data)
     if volume.catalog_overflowed:
         raise Unrepairable("the catalog file continues in overflow extents, which this tool checks but cannot rewrite")
     m, changes = volume.mdb, []
+    numbers = {entry[0] for entry in remove}
+    if any(number in numbers for number, _ in volume.overflow):
+        raise Unrepairable("a file to remove has overflow extents, which this tool does not rewrite")
+    volume.catalog = [(key, value) for key, value in volume.catalog
+                      if not (value[0] in (2, 4) and struct.unpack_from(">L", value if value[0] == 2 else key,
+                                                                         20 if value[0] == 2 else 1)[0] in numbers)]
+    changes += [f"removed {entry[1]}" for entry in remove]
     folders, files, threaded, roots, short = {}, {}, set(), [], 0
     for key, value in volume.catalog:
         parent, name = struct.unpack_from(">L", key, 1)[0], key[6:6 + key[5]]
@@ -473,8 +566,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("image", type=pathlib.Path)
     parser.add_argument("--repair", action="store_true", help="fix the problems in place")
+    parser.add_argument("--remove-stale-aliases", action="store_true",
+                        help="delete Apple Menu Items aliases to other volumes, and repair")
     args = parser.parse_args()
-    with args.image.open("r+b" if args.repair else "rb") as file:
+    with args.image.open("r+b" if args.repair or args.remove_stale_aliases else "rb") as file:
         try:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -486,16 +581,22 @@ def main():
             problems = check(image[start:start + length])
             for problem in problems:
                 print(" -", problem)
-            if not problems:
-                print(f"{args.image}: no problems found.")
+            stale = stale_aliases(Volume(image[start:start + length])) if args.remove_stale_aliases else []
+            if args.remove_stale_aliases and not stale:
+                print(f"{args.image}: no aliases to other volumes in Apple Menu Items.")
+            if not problems and not stale:
+                if not args.remove_stale_aliases:
+                    print(f"{args.image}: no problems found.")
                 return 0
-            if not args.repair:
+            if not args.repair and not stale:
                 print(f"{args.image}: {len(problems)} problem(s). Run again with --repair to fix them.")
                 return 1
-            fixed, changes = repair(image[start:start + length])
+            for _, where, target in stale:
+                print(f" - {where} points at the disk {target!r}")
+            fixed, changes = repair(image[start:start + length], remove=stale)
         except Unrepairable as error:
             sys.exit(f"{args.image}: cannot be repaired by this tool: {error}")
-        backup = args.image.with_name(args.image.name + ".before-repair")
+        backup = args.image.with_name(args.image.name + (".before-alias-removal" if stale else ".before-repair"))
         shutil.copyfile(args.image, backup)
         file.seek(start)
         file.write(fixed)

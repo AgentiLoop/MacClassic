@@ -7,7 +7,9 @@
 Requires m68k-elf-gcc/binutils and Python machfs (which depends on macresources).
 Never modify a mounted image. Without --in-place the source image is read-only, the output
 must not exist, the existing Apple partition map and driver are retained and only the HFS
-partition is rebuilt.
+partition is rebuilt. Aliases in Apple Menu Items that point at other disks are left out of
+the new image: after a rebuild they stop startup in a machine with a floppy drive (see
+repair_hfs.py).
 
 --in-place is for an image that already has the helper: it overwrites the helper's code
 where it lies and changes nothing else on the volume, so file IDs, aliases and the
@@ -27,7 +29,7 @@ import machfs
 from macresources import Resource, make_file
 
 import repair_hfs
-from repair_hfs import repair
+from repair_hfs import drop_stale_aliases, repair
 
 
 def build():
@@ -86,6 +88,7 @@ def install(source, output, replace=False):
         raise FileExistsError("Desktop Import already installed; use --replace-helper for a new upgraded copy")
     app = build()
     startup["Desktop Import"] = app
+    dropped = drop_stale_aliases(volume)
     # machfs writes short thread records that Mac OS corrupts when the volume is renamed.
     result = repair(volume.write(size=length, bootable=True, desktopdb=False))[0]
     check = machfs.Volume()
@@ -100,6 +103,8 @@ def install(source, output, replace=False):
     with output.open("xb") as destination:
         destination.write(image)
     print(f"Created {output}; Desktop Import installed in Startup Items. Source untouched.")
+    for path in dropped:
+        print("Left out the alias to another disk:", ":".join(path))
 
 
 def upgrade(path):

@@ -2,14 +2,16 @@
 """Copy a raw HFS system volume with failing startup extensions disabled.
 
 Requires machfs. Preserves the original image and moves, rather than deletes,
-Color SW CMM, Apple Photo Access, and QuickTime, which fail during startup.
+Color SW CMM, Apple Photo Access, and QuickTime, which fail during startup. Aliases in
+Apple Menu Items that point at other disks (the installer's, in the Recent folders) are
+left out: in a machine with a floppy drive they stop startup (see repair_hfs.py).
 """
 import argparse
 import pathlib
 
 import machfs
 
-from repair_hfs import repair
+from repair_hfs import drop_stale_aliases, repair
 
 
 EXTENSIONS = ("Color SW 2000 Series CMM", "Apple Photo Access", "QuickTime™")
@@ -48,6 +50,9 @@ def prepare(source, output):
         old = ("System Folder", "Extensions", extension)
         new = ("System Folder", "Extensions (Disabled)", extension)
         expected[new] = expected.pop(old)
+    dropped = drop_stale_aliases(volume)
+    for path in dropped:
+        del expected[path]
     # machfs writes short thread records that Mac OS corrupts when the volume is renamed.
     image = repair(volume.write(size=len(original), bootable=True, desktopdb=False))[0]
     check = machfs.Volume()
@@ -57,6 +62,8 @@ def prepare(source, output):
     with output.open("xb") as dest:
         dest.write(image)
     print(f"Created {output}; disabled {', '.join(EXTENSIONS)}; verified non-alias forks/type/creator and alias targets")
+    for path in dropped:
+        print("Left out the alias to another disk:", ":".join(path))
 
 
 if __name__ == "__main__":
