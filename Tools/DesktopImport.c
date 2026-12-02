@@ -39,7 +39,7 @@ __asm__(
 ".global readBus\nreadBus:\n move.l 4(%sp),%a0\n subq.l #2,%sp\n move.l %a0,-(%sp)\n move.w #5,-(%sp)\n .word 0xA815\n move.w (%sp)+,%d0\n ext.l %d0\n rts\n"
 ".global completeBus\ncompleteBus:\n move.l 4(%sp),%a0\n move.l 8(%sp),%a1\n subq.l #2,%sp\n move.l %a0,-(%sp)\n move.l %a1,-(%sp)\n move.l #120,-(%sp)\n move.w #4,-(%sp)\n .word 0xA815\n move.w (%sp)+,%d0\n ext.l %d0\n rts\n"
 ".global desktop\ndesktop:\n move.l 4(%sp),%a0\n move.l 8(%sp),%a1\n subq.l #2,%sp\n move.w #-32768,-(%sp)\n move.l #0x6465736B,-(%sp)\n move.w #0x0100,-(%sp)\n move.l %a0,-(%sp)\n move.l %a1,-(%sp)\n moveq #0,%d0\n .word 0xA823\n move.w (%sp)+,%d0\n ext.l %d0\n rts\n"
-".global waitEvent\nwaitEvent:\n move.l 4(%sp),%a0\n subq.l #2,%sp\n clr.w -(%sp)\n move.l %a0,-(%sp)\n move.l #30,-(%sp)\n clr.l -(%sp)\n .word 0xA860\n addq.l #2,%sp\n rts\n"
+".global waitEvent\nwaitEvent:\n move.l 4(%sp),%a0\n subq.l #2,%sp\n move.w #0x0400,-(%sp)\n move.l %a0,-(%sp)\n move.l #30,-(%sp)\n clr.l -(%sp)\n .word 0xA860\n addq.l #2,%sp\n rts\n"
 );
 
 static void zero(U8 *p, U32 n) { while (n--) *p++ = 0; }
@@ -181,7 +181,12 @@ void importer(void) {
     U16 volume=0; U32 directory=0;
     if (desktop(&volume,&directory)) return;
     for (;;) {
+        /* Only high-level events are asked for. The Finder sends Quit Application at
+         * Shut Down and Restart and waits for every application to go: a helper that
+         * never looked at its Apple events kept the Macintosh from shutting down. */
+        zero(event,16);
         waitEvent(event);
+        if (event[0]==0 && event[1]==23 && longAt(event+2)==0x61657674 && longAt(event+10)==0x71756974) return; /* 'aevt' 'quit' */
         zero(cdb,10); cdb[0]=0xC0;
         if (command(cdb,header,16)) continue;
         if (longAt(header)!=0x4D434450 || longAt(header+4)!=1) return;
