@@ -285,6 +285,32 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
                 failure = last.failure(error)
             }
         }
+        let defaults = UserDefaults.standard
+        func savedURL(_ key: String) -> URL? {
+            guard let path = defaults.string(forKey: "\(key).\(model.rawValue)"),
+                  FileManager.default.fileExists(atPath: path) else { return nil }
+            return URL(fileURLWithPath: path)
+        }
+        do {
+            if let url = savedURL("SecondDisk") {
+                machine.apply(.attachHardDisk(try openDisk(url), id: 1))
+                media.second = url
+            }
+            if let url = savedURL("CDImage") {
+                machine.apply(.insertCD(try MediaFile(url: url)))
+                media.cd = url.lastPathComponent
+            }
+            if machine.media.hasFloppyDrive {
+                for drive in media.floppies.indices {
+                    if let url = savedURL("Floppy\(drive)") {
+                        machine.apply(.insertFloppy(try FloppyDisk(url: url), drive: drive))
+                        media.floppies[drive] = url
+                    }
+                }
+            }
+        } catch {
+            failure = ("Some remembered media could not be opened", error.localizedDescription)
+        }
         install(machine, setup: new)
         model.remember(rom: rom)
         log.write("Switched from the \(old). ROM: \(rom.path). Startup disk: \(media.boot?.path ?? "none").")
