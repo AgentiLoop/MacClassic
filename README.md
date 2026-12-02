@@ -140,6 +140,12 @@ python3 -m venv /tmp/macclassic-import-venv
 swift run -c release Classic 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 --writable-disk IMG/classic-desktop-import.img --display
 ```
 
+An image that already has the helper is upgraded where it lies, without rebuilding
+the volume: `Tools/build_desktop_import.py IMG/my-disk.img --in-place` overwrites the
+helper's code and keeps the previous image as `my-disk.img.before-helper-upgrade`.
+Helpers installed before December 1, 2026 never answered the Finder's Quit request, so
+**Special > Shut Down and Restart did nothing** while they ran; upgrade those images.
+
 For Quadra, repeat installation with a known-bootable **Quadra** source image and a
 separate new output, then launch that output with `--machine quadra700`, the Quadra
 ROM, `--writable-disk`, and `--display`. The installer does not repair an invalid
