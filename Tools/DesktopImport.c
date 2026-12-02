@@ -179,6 +179,7 @@ static Err importItems(U32 count, U16 volume, U32 directory) {
 void importer(void) {
     U8 event[16], header[16], cdb[10];
     U16 volume=0; U32 directory=0;
+    U16 startupWaits=2;
     if (desktop(&volume,&directory)) return;
     for (;;) {
         /* Only high-level events are asked for. The Finder sends Quit Application at
@@ -187,6 +188,13 @@ void importer(void) {
         zero(event,16);
         waitEvent(event);
         if (event[0]==0 && event[1]==23 && longAt(event+2)==0x61657674 && longAt(event+10)==0x71756974) return; /* 'aevt' 'quit' */
+        /* The initial open-application event can return immediately, before Finder
+         * has built its Desktop. Yield two full null-event waits before advertising
+         * readiness; an immediate host drop must not race that initialization. */
+        if (startupWaits) {
+            if (event[0]==0 && event[1]==0) --startupWaits;
+            continue;
+        }
         zero(cdb,10); cdb[0]=0xC0;
         if (command(cdb,header,16)) continue;
         if (longAt(header)!=0x4D434450 || longAt(header+4)!=1) return;
