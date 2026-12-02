@@ -82,12 +82,20 @@ import Vision
             }
         }
     }
-    if quadra && copied {
-        // Let Finder notice the changed dates or the update event without rebooting:
-        // about 18 guest seconds at 19,584,000 instructions a second.
-        try q700!.run(instructions: 360_000_000)
+    if copied {
         var rgba: [UInt8] = []
-        let size = q700!.bus.video.renderRGBA(into: &rgba)
+        let size: (width: Int, height: Int)
+        if quadra {
+            // Let Finder notice the changed dates or update event without rebooting.
+            try q700!.run(instructions: 360_000_000)
+            size = q700!.bus.video.renderRGBA(into: &rgba)
+        } else {
+            // Use the Classic's emulated clock rather than the Quadra's instruction rate.
+            let end = classic!.elapsedClocks + 20 * 7_833_600
+            while classic!.elapsedClocks < end { try classic!.step() }
+            size = (512, 342)
+            rgba = classic!.bus.screenPixels().flatMap { [$0, $0, $0, 255] }
+        }
         // Chicago 12 labels are misread at native size ("Import i"); enlarge before OCR.
         let image = CIImage(bitmapData: Data(rgba), bytesPerRow: size.width * 4,
                             size: CGSize(width: size.width, height: size.height),
