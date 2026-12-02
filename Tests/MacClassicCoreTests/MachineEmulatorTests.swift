@@ -19,7 +19,7 @@ private struct FinalizingMachine: EmulatedMachine {
     var parameterRAM = [UInt8](repeating: 0x5A, count: 256)
     var elapsedUnits: UInt64 = 0
     var executedInstructions: UInt64 = 0
-    var programCounter: UInt32 { 0x1234 }
+    var programCounter: UInt32 = 0x1234
     var isPoweredDown: Bool { false }
     var registerLines: [String] { [] }
     var floppyDrives = [FloppyPort]()
@@ -28,7 +28,10 @@ private struct FinalizingMachine: EmulatedMachine {
     func hardDisk(id: Int) -> SCSIDisk? { nil }
     mutating func attachHardDisk(_ disk: SCSIDisk, id: Int) {}
     mutating func detachHardDisk(id: Int) -> SCSIDisk? { nil }
-    mutating func reset() throws {}
+    mutating func reset() throws {
+        programCounter = 0x5678
+        parameterRAM[0] = 0xC3
+    }
     mutating func advance(units: UInt64) throws {
         elapsedUnits += units
         executedInstructions += units
@@ -38,7 +41,7 @@ private struct FinalizingMachine: EmulatedMachine {
         gate.entered.signal()
         _ = gate.release.wait(timeout: .now() + 10)
         return PackedFramebuffer(width: 8, height: 1, rowBytes: 1, bitsPerPixel: 1,
-                                 bytes: [0xA5], palette: [UInt32](repeating: 0, count: 256))
+                                 bytes: [parameterRAM[0]], palette: [UInt32](repeating: 0, count: 256))
     }
     mutating func key(_ code: UInt8, down: Bool) {}
     mutating func mouse(dx: Int, dy: Int, down: Bool) {}
@@ -52,6 +55,7 @@ private struct FinalizingMachine: EmulatedMachine {
     let engine = MachineEmulator(machine: FinalizingMachine(gate: gate), limit: 0, turbo: true)
     defer {
         gate.release.signal()
+        gate.release.signal()
         _ = engine.stopAndWait()
         UserDefaults.standard.removeObject(forKey: pramKey)
     }
@@ -61,12 +65,20 @@ private struct FinalizingMachine: EmulatedMachine {
     // to callers that apply media commands directly when isActive becomes false.
     #expect(engine.isActive)
     #expect(engine.collect().reason == nil)
+    // This arrives after the first final queue drain. It must neither mutate
+    // the machine concurrently nor remain stranded in the stopped input queue.
+    engine.apply(.reset)
+    gate.release.signal()
+    try #require(gate.entered.wait(timeout: .now() + 5) == .success)
+    #expect(engine.isActive)
     gate.release.signal()
     try #require(engine.stopAndWait())
     #expect(!engine.isActive)
     let output = engine.collect()
     #expect(output.reason == "instruction limit reached")
-    #expect(output.pc == 0x1234)
-    #expect(output.video?.bytes == [0xA5])
-    #expect(UserDefaults.standard.data(forKey: pramKey) == Data(repeating: 0x5A, count: 256))
+    #expect(output.pc == 0x5678)
+    #expect(output.video?.bytes == [0xC3])
+    var expectedPRAM = Data(repeating: 0x5A, count: 256)
+    expectedPRAM[0] = 0xC3
+    #expect(UserDefaults.standard.data(forKey: pramKey) == expectedPRAM)
 }
