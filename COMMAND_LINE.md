@@ -113,11 +113,13 @@ Finder**). **View > Show Speed** puts the speed at the right of the title bar.
 
 | Machine menu | What it does |
 |---|---|
+| New Floppy Disk… | Creates a floppy image (1.4 MB or 800K) already formatted for Mac OS under the name you give, and inserts it. No initializing in Mac OS is needed. |
 | Insert Floppy Disk… (⌃⌘F), Recent Floppy Disks | Puts a floppy image in the drive: 400K, 800K, 720K or 1.4 MB of raw sectors, or a Disk Copy 4.2 file. Writable files are written in place and locked against other programs; read-only files appear locked to Mac OS. |
 | Eject Floppy Disk | Takes it out. Dragging the disk to the Trash in Mac OS does the same and is the safe way; the menu asks first if Mac OS still has the disk mounted. |
 | Insert CD-ROM Image… (⌃⌘D), Recent CD-ROM Images | Puts an image of a whole disc in the CD-ROM drive (SCSI ID 3). The image can hold HFS, HFS Plus or ISO 9660; Mac OS mounts what its own extensions read. System 7.5.5 reads HFS, and ISO 9660 with Foreign File Access, but not HFS Plus. |
 | Insert CD-ROM Disc | Lists the discs in optical drives connected to this Mac and reads the chosen one directly. Data discs only. |
 | Eject CD-ROM | Takes the disc or image out. |
+| New Hard Disk… | Creates a formatted hard disk image of 20 to 320 MB and attaches it as the second hard disk, restarting the Macintosh. The image gets a partition map, an empty HFS volume, and the disk driver copied from the startup disk's image, since Apple's driver is not part of this project. An attached hard disk is held in memory, so a 320 MB disk uses that much. |
 | Startup Hard Disk…, Second Hard Disk…, Recent Hard Disks, Remove Second Hard Disk | Changes the image at SCSI ID 0 or 1. Mac OS finds hard disks when it starts, so each of these restarts the Macintosh after asking. Images are written in place when the file is writable. |
 | Restart Macintosh (⌃⌘R) | The reset switch. Also starts the machine again after a halt or Shut Down. |
 | Turbo (⌃⌘T) | Unthrottled speed; see `--turbo`. |
