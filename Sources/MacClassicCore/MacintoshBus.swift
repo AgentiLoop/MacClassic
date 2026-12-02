@@ -1,3 +1,4 @@
+import Foundation
 import M68K
 
 public enum MacintoshBusError: Error, Equatable {
@@ -41,7 +42,7 @@ public struct MacintoshBus: M68KBus {
         via.directionB & 0x40 != 0 && via.outputB & 0x40 == 0
     }
     public private(set) var overlayEnabled = true
-    private var rtc = RTCParameterRAM()
+    var rtc = RTCParameterRAM()
     /// PA reads $81; PB3 is ADB status. RTC uses PB0 data, PB1 clock, PB2 active-low select.
     /// RTC data reads low after reset; undriven control pins are assumed pulled high.
     public var via: VIA6522 = {
@@ -117,6 +118,10 @@ public struct MacintoshBus: M68KBus {
         hasFloppyDrive = FloppyDriver.install(in: &prepared)
         self.rom = prepared
         self.videoMode = videoMode
+        // Mac OS keeps local time in seconds since January 1, 1904.
+        let now = Date()
+        rtc.seconds = UInt32(truncatingIfNeeded: Int(now.timeIntervalSince1970) + 2_082_844_800
+                             + TimeZone.current.secondsFromGMT(for: now))
         // An external CD-ROM drive, empty until a disc is inserted.
         scsi.cdrom = SCSICDROM()
         // Map the full 256 KiB video aperture; QuickDraw reads beyond the visible bitmap.

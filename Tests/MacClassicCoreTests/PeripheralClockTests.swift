@@ -46,6 +46,46 @@ private func peripheralClockROM(stopped: Bool = false) -> [UInt8] {
     #expect(machine.bus.via.interruptFlags & 1 != 0)
 }
 
+@Test func classicRTCSecondsStartFromHostClockAndAdvance() throws {
+    var machine = try MacintoshClassic(rom: peripheralClockROM())
+    let port: UInt32 = 0xEFE1FE, direction: UInt32 = 0xEFE5FE
+    func seconds(_ bus: inout MacintoshBus) throws -> UInt32 {
+        var result: UInt32 = 0
+        for index in 0..<4 {
+            try bus.writeByte(7, at: port)
+            try bus.writeByte(7, at: direction)
+            try bus.writeByte(3, at: port)
+            let command = UInt8(0x81 | index << 2)
+            for bit in (0..<8).reversed() {
+                let data = (command >> bit) & 1
+                try bus.writeByte(2 | data, at: port)
+                try bus.writeByte(data, at: port)
+            }
+            try bus.writeByte(6, at: direction)
+            var byte: UInt32 = 0
+            for _ in 0..<8 {
+                try bus.writeByte(2, at: port)
+                try bus.writeByte(0, at: port)
+                byte = byte << 1 | UInt32(try bus.readByte(at: port) & 1)
+            }
+            try bus.writeByte(7, at: port)
+            result |= byte << (index * 8)
+        }
+        return result
+    }
+    let start = try seconds(&machine.bus)
+    #expect(start > 3_800_000_000) // Seeded from the host clock, not left at 1904.
+    let half = UInt64(MacintoshClassic.clocksPerRTCHalfSecond)
+    while machine.elapsedClocks < half - 10 { try machine.step() }
+    #expect(try seconds(&machine.bus) == start)
+    try machine.step()
+    #expect(try seconds(&machine.bus) == start + 1)
+    while machine.elapsedClocks < 3 * half { try machine.step() }
+    #expect(try seconds(&machine.bus) == start + 2)
+    try machine.reset() // The clock is battery-backed.
+    #expect(try seconds(&machine.bus) == start + 2)
+}
+
 @Test func rtcInterruptWakesStoppedCPUAndAccountsForEntry() throws {
     var machine = try MacintoshClassic(rom: peripheralClockROM(stopped: true))
     try machine.bus.writeLong(0x400200, at: 25 * 4)

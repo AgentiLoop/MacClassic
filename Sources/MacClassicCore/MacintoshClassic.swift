@@ -16,7 +16,8 @@ public struct MacintoshClassic {
     public private(set) var executedInstructions: UInt64 = 0
     private var viaClockRemainder = 0
     private var frameClocks = 0
-    /// RTC clock output is a 1 Hz square wave at the 7.8336 MHz CPU rate.
+    /// RTC clock output is a 1 Hz square wave at the 7.8336 MHz CPU rate; the seconds
+    /// counter, set from the host's clock at power-on, advances on each falling edge.
     public static let clocksPerRTCHalfSecond = 3_916_800
     private var rtcClocks = 0
     private var rtcClockHigh = true
@@ -106,6 +107,7 @@ public struct MacintoshClassic {
         while rtcClocks >= Self.clocksPerRTCHalfSecond {
             rtcClocks -= Self.clocksPerRTCHalfSecond
             rtcClockHigh.toggle()
+            if !rtcClockHigh { bus.rtc.seconds &+= 1 }
             bus.via.setLine(.ca2, high: rtcClockHigh)
         }
         var remaining = clocks
