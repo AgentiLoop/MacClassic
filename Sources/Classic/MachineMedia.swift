@@ -196,7 +196,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         alert.informativeText = text
         alert.addButton(withTitle: button)
         alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
+        return runAlert(alert) == .alertFirstButtonReturn
     }
 
     private func choose(_ title: String, _ message: String) -> URL? {

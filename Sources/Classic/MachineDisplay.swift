@@ -155,6 +155,10 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Why execution ended; nil while the machine runs.
     private(set) var stopped: String?
     private var checkingQuit = false
+    /// Shows an alert that needs an answer and waits for it. Tests answer in its place:
+    /// a modal session inside the test runner lets a window server event stop the
+    /// runner's own run loop, and the test run then ends early with status 0.
+    var runAlert: (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
     /// The session's end is in the log: closing the window and quitting both pass through here.
     private var ended = false
     let turboItem = NSMenuItem(title: "Turbo", action: #selector(toggleTurbo), keyEquivalent: "t")
@@ -507,7 +511,7 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let alert = NSAlert()
             alert.messageText = "Waiting for disk I/O to finish"
             alert.informativeText = "The emulator has not stopped yet. The image remains open; try again once I/O completes."
-            alert.runModal()
+            _ = runAlert(alert)
             return nil
         }
         let machine = engine.media
@@ -520,7 +524,7 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
             alert.informativeText = "A writable disk is still mounted, dirty, or its unmount state cannot be verified. Choose Shut Down inside the guest first. Going on anyway can lose data or corrupt the disk."
             alert.addButton(withTitle: "Return to Mac")
             alert.addButton(withTitle: "\(verb) Anyway (Unsafe)")
-            guard alert.runModal() == .alertSecondButtonReturn else {
+            guard runAlert(alert) == .alertSecondButtonReturn else {
                 if wasRunning { engine.start() }
                 return nil
             }
@@ -536,7 +540,7 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let alert = NSAlert()
             alert.messageText = "Unable to close disk image"
             alert.informativeText = "The emulator remains stopped. \(error)"
-            alert.runModal()
+            _ = runAlert(alert)
             return nil
         }
     }
