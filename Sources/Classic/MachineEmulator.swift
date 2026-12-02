@@ -83,6 +83,35 @@ extension MacintoshClassic: EmulatedMachine {
     func saveScreen(to path: String) throws { try saveClassicScreen(bus, to: path) }
 }
 
+extension MacintoshClassicII: EmulatedMachine {
+    static var displayName: String { "Macintosh Classic II" }
+    static var unitsPerSecond: Double { Double(instructionsPerSecond) }
+    static var unitsPerFrame: UInt64 { instructionsPerFrame }
+    static var unitsPerSlice: UInt64 { 2_400 }
+    static var audioChannels: Int { 1 }
+    var elapsedUnits: UInt64 { executedInstructions }
+    var programCounter: UInt32 { cpu.programCounter }
+    var isPoweredDown: Bool { bus.egret.powerOffRequested || (cpu.isStopped && cpu.statusRegister & 0x0700 == 0x0700) }
+    mutating func advance(units: UInt64) throws {
+        for _ in 0..<units {
+            try step()
+            if bus.egret.powerOffRequested { return }
+        }
+    }
+    mutating func drainAudio() -> [Float] { bus.sound.drain() }
+    func framebuffer() -> PackedFramebuffer { bus.packedFramebuffer() }
+    mutating func key(_ code: UInt8, down: Bool) { bus.egret.devices.key(code, down: down) }
+    mutating func mouse(dx: Int, dy: Int, down: Bool) { bus.egret.devices.mouse(dx: dx, dy: dy, down: down) }
+    mutating func releaseInput() { bus.egret.devices.releaseInput() }
+    var registerLines: [String] {
+        ["PC=\(hex(cpu.programCounter)) SR=\(hex(UInt32(cpu.statusRegister))) instructions=\(executedInstructions)",
+         "D: " + (0..<8).map { hex(cpu[data: $0]) }.joined(separator: " "),
+         "A: " + (0..<8).map { hex(cpu[address: $0]) }.joined(separator: " "),
+         "TC=\(hex(cpu.translationControlRegister)) CRP=\(String(format: "%016llX", cpu.cpuRootPointer)) TT0=\(hex(cpu.transparentTranslationRegister0)) TT1=\(hex(cpu.transparentTranslationRegister1)) VBR=\(hex(cpu.vectorBaseRegister))"]
+    }
+    func saveScreen(to path: String) throws { try saveClassicIIScreen(bus, to: path) }
+}
+
 /// What the drives hold and how much they have moved, for the title and drive lights.
 struct DriveStatus: Equatable {
     struct Activity: Equatable {

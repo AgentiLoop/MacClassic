@@ -29,7 +29,7 @@ var diskPath: String?
 var writableDisk = false
 var noDisk = false
 var machineName: String?
-let usage = "Usage: Classic [ROM path] [instruction limit: default unlimited with --display, otherwise 100000; 0 = unlimited] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img | --no-disk (with --display: do not attach the startup disk last used)] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] [--turbo (with --display: start unthrottled; Control-Command-T toggles)] [--cpu-upgrade (Quadra 700: Sonnet QuadDoubler, a 50 MHz 68040)] [--snapshot path.png]\nWithout a ROM path the ROM last used in a window is used; with --display and none remembered, a file panel asks. Without --machine a ROM path decides by the file's size (512 KiB Classic, 1 MiB Quadra 700). With no arguments at all a window opens with the machine used last."
+let usage = "Usage: Classic [ROM path] [instruction limit: default unlimited with --display, otherwise 100000; 0 = unlimited] [--machine classic|classic2|quadra700] [--disk image (read-only) | --writable-disk working-copy.img | --no-disk (with --display: do not attach the startup disk last used)] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] [--turbo (with --display: start unthrottled; Control-Command-T toggles)] [--cpu-upgrade (Quadra 700: Sonnet QuadDoubler, a 50 MHz 68040)] [--snapshot path.png]\nWithout a ROM path the ROM last used in a window is used; with --display and none remembered, a file panel asks. Without --machine a ROM path decides by the file's size (512 KiB Classic, or Classic II by its checksum 3193670E; 1 MiB Quadra 700). With no arguments at all a window opens with the machine used last."
 var resolution: String?
 var maximumColors: Quadra700.MaximumColors?
 var turbo = false
@@ -42,8 +42,8 @@ while index < arguments.count {
     switch arguments[index] {
     case "--machine":
         index += 1
-        guard index < arguments.count, ["classic", "quadra700"].contains(arguments[index]) else {
-            print("--machine requires classic or quadra700.")
+        guard index < arguments.count, MachineModel(rawValue: arguments[index]) != nil else {
+            print("--machine requires classic, classic2 or quadra700.")
             exit(2)
         }
         machineName = arguments[index]
@@ -132,9 +132,8 @@ if noDisk && diskPath != nil {
 /// else (in a window) what the user picks.
 let setup: MachineSetup = MainActor.assumeIsolated {
     let named = machineName.flatMap(MachineModel.init)
-    func romSize(_ url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
     var rom = romPath.map { URL(fileURLWithPath: $0).absoluteURL }
-    var model = named ?? rom.flatMap { MachineModel(romSize: romSize($0)) }
+    var model = named ?? rom.flatMap { MachineModel(rom: $0) }
         ?? (rom == nil && display ? MachineModel.remembered : nil) ?? .classic
     if rom == nil {
         rom = model.rememberedROM
@@ -142,10 +141,10 @@ let setup: MachineSetup = MainActor.assumeIsolated {
     }
     if rom == nil && display {
         let wanted = named.map { "A \($0.name) ROM image, \($0.romSize / 1024) KiB." }
-            ?? "A Macintosh Classic ROM image (512 KiB) or a Quadra 700 ROM image (1 MiB): the ROM decides which Macintosh starts."
+            ?? "A Macintosh Classic or Classic II ROM image (512 KiB) or a Quadra 700 ROM image (1 MiB): the ROM decides which Macintosh starts."
         guard let chosen = chooseFile("Choose a Macintosh ROM", wanted + " It is remembered for the next time.") else { exit(0) }
         rom = chosen
-        if named == nil { model = MachineModel(romSize: romSize(chosen)) ?? model }
+        if named == nil { model = MachineModel(rom: chosen) ?? model }
     }
     guard let rom else {
         print("No ROM: give a ROM path, or run with --display once and choose one, which is then remembered.")
@@ -174,8 +173,8 @@ let setup: MachineSetup = MainActor.assumeIsolated {
 }
 
 guard let limit = Int(limitText ?? (display ? "0" : "100000")),
-      limit > 0 || (limit == 0 && (setup.model == .quadra700 || display)) else {
-    print("Instruction limit must be positive, or 0 to run without one (in a window, or the Quadra headless).")
+      limit > 0 || (limit == 0 && (setup.model != .classic || display)) else {
+    print("Instruction limit must be positive, or 0 to run without one (in a window, or the Quadra and Classic II headless).")
     exit(2)
 }
 
@@ -362,6 +361,81 @@ if setup.model == .quadra700 {
         exit(2)
     } catch {
         print("Unable to load Quadra 700: \(error). A 1 MiB Quadra 700 ROM is required; the Classic ROM is not compatible.")
+        exit(2)
+    }
+}
+
+if setup.model == .classicII {
+    do {
+        var machine = try setup.classicII()
+        if let diskPath {
+            do {
+                let url = URL(fileURLWithPath: diskPath)
+                let disk = writableDisk ? try SCSIDisk(writableImageAt: url) : try SCSIDisk(image: Array(try Data(contentsOf: url)))
+                machine.bus.scsi.attach(disk, id: 0)
+                print("Attached \(writableDisk ? "WRITABLE" : "read-only") SCSI ID 0: \(diskPath)")
+            } catch let error where lastDisk != nil {
+                startWithoutRememberedDisk(error)
+            }
+        }
+        let media = try attachMedia(to: &machine)
+        print("Macintosh Classic II: MC68030 and MC68882, \(ClassicIIBus.ramSize / 1024 / 1024) MiB RAM, \(MacintoshClassicII.instructionsPerSecond) instructions per emulated second.")
+        print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
+        if display {
+            MainActor.assumeIsolated { runWindow(machine, media: media) }
+            exit(0)
+        }
+        // Bring-up aid: MACCLASSIC_STOP_ON_ILLEGAL=1 halts at an unassigned opcode instead of
+        // giving the guest its illegal instruction or line F exception.
+        if ProcessInfo.processInfo.environment["MACCLASSIC_STOP_ON_ILLEGAL"] != nil { machine.cpu.stopsOnIllegalInstruction = true }
+        var recentPCs: [UInt32] = []
+        var farJumps: [String] = []
+        func finish(_ status: Int32) -> Never {
+            for line in machine.registerLines { print(line) }
+            print("Recent PCs: \(recentPCs.suffix(24).map(hex).joined(separator: " "))")
+            if ProcessInfo.processInfo.environment["MACCLASSIC_WATCH"] != nil { print("Far jumps: \(farJumps.suffix(40).joined(separator: " "))") }
+            if let snapshot { try? saveClassicIIScreen(machine.bus, to: snapshot) }
+            // MACCLASSIC_RAM_DUMP=path writes RAM: the soldered 2 MiB ($800000), then the SIMMs.
+            if let path = ProcessInfo.processInfo.environment["MACCLASSIC_RAM_DUMP"] {
+                try? Data(machine.bus.ram).write(to: URL(fileURLWithPath: path))
+            }
+            exit(status)
+        }
+        // Bring-up aid: MACCLASSIC_WATCH=lo-hi (hex) prints the registers and the program
+        // counters that led there, the first time one in that range is reached.
+        var watch = ProcessInfo.processInfo.environment["MACCLASSIC_WATCH"].flatMap { text -> ClosedRange<UInt32>? in
+            let parts = text.split(separator: "-").compactMap { UInt32($0, radix: 16) }
+            return parts.count == 2 ? parts[0]...parts[1] : nil
+        }
+        do {
+            while limit == 0 || machine.executedInstructions < UInt64(limit) {
+                if let range = watch, range.contains(machine.cpu.programCounter) {
+                    watch = nil
+                    print("WATCH at \(machine.executedInstructions):")
+                    for line in machine.registerLines { print(line) }
+                    print("Before: \(recentPCs.suffix(24).map(hex).joined(separator: " "))")
+                    print("Far jumps: \(farJumps.suffix(48).joined(separator: " "))")
+                }
+                if let last = recentPCs.last, abs(Int(machine.cpu.programCounter) - Int(last)) > 0x400 {
+                    farJumps.append("\(hex(last))>\(hex(machine.cpu.programCounter))")
+                    if farJumps.count > 4096 { farJumps.removeFirst(farJumps.count - 64) }
+                }
+                recentPCs.append(machine.cpu.programCounter)
+                if recentPCs.count > 4096 { recentPCs.removeFirst(recentPCs.count - 256) }
+                try machine.step()
+                if machine.isPoweredDown { break }
+            }
+        } catch {
+            print("Execution halted: \(error)")
+            finish(1)
+        }
+        print(machine.isPoweredDown ? "CPU stopped." : "Instruction limit reached; boot success is not implied.")
+        finish(0)
+    } catch let error as MachineSetup.SetupError {
+        print(error.localizedDescription)
+        exit(2)
+    } catch {
+        print("Unable to load the Macintosh Classic II: \(error)")
         exit(2)
     }
 }

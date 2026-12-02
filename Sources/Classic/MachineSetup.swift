@@ -1,14 +1,41 @@
 import AppKit
 import MacClassicCore
 
-/// The Macintoshes this emulator can be. A ROM file's size tells which one it is for.
+/// The Macintoshes this emulator can be. A ROM file's size tells which one it is for,
+/// and between the two with 512 KiB ROMs the checksum in its first four bytes.
 enum MachineModel: String, CaseIterable {
-    case classic, quadra700
+    case classic, classicII = "classic2", quadra700
 
-    var name: String { self == .classic ? MacintoshClassic.displayName : Quadra700.displayName }
-    var romSize: Int { self == .classic ? MacintoshBus.romSize : Quadra700Bus.romSize }
+    /// The Classic II ROM's checksum.
+    static let classicIIChecksum: [UInt8] = [0x31, 0x93, 0x67, 0x0E]
+
+    var name: String {
+        switch self {
+        case .classic: return MacintoshClassic.displayName
+        case .classicII: return MacintoshClassicII.displayName
+        case .quadra700: return Quadra700.displayName
+        }
+    }
+    var romSize: Int { self == .quadra700 ? Quadra700Bus.romSize : MacintoshBus.romSize }
     /// Screen sizes, the machine's own first.
-    var resolutions: [String] { self == .classic ? ["512x342", "800x600", "1024x768"] : ["640x480", "1024x768"] }
+    var resolutions: [String] {
+        switch self {
+        case .classic: return ["512x342", "800x600", "1024x768"]
+        case .classicII: return ["512x342"]
+        case .quadra700: return ["640x480", "1024x768"]
+        }
+    }
+
+    /// The machine a ROM file is for, by its size and, at 512 KiB, its checksum.
+    init?(rom url: URL) {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let head = (try? FileHandle(forReadingFrom: url).read(upToCount: 4)).flatMap { $0 }.map { Array($0) } ?? []
+        self.init(romSize: size, head: head)
+    }
+
+    init?(romSize: Int, head: [UInt8]) {
+        if romSize == MacintoshBus.romSize && head == Self.classicIIChecksum { self = .classicII } else { self.init(romSize: romSize) }
+    }
     /// The processor upgrade this machine can be fitted with: its name in the Machine menu
     /// and in the window's title.
     var cpuUpgrade: (name: String, short: String)? {
@@ -94,8 +121,13 @@ struct MachineSetup {
             case .invalidChecksum(let url):
                 return "\(url.lastPathComponent) failed its ROM checksum. Choose an unmodified ROM dump."
             case .notAROM(let url, let size, let model):
-                let other = MachineModel(romSize: size).map { " It has the size of a \($0.name) ROM." } ?? ""
+                if size == model.romSize {
+                    return "\(url.lastPathComponent) is not a \(model.name) ROM: it is a \((MachineModel(rom: url) ?? model).name) ROM."
+                }
+                let other = MachineModel(rom: url).map { " It has the size of a \($0.name) ROM." } ?? ""
                 return "\(url.lastPathComponent) is not a \(model.name) ROM: it holds \(size) bytes, and a \(model.name) ROM holds \(model.romSize).\(other)"
+            case .screenNeedsOtherROM(_, let resolution, .classicII):
+                return "The Macintosh Classic II has no \(resolution) screen: it runs at 512x342 only."
             case .screenNeedsOtherROM(let url, let resolution, let model):
                 return "\(url.lastPathComponent) cannot be used at \(resolution). That screen size is a patch for one ROM, \(model == .classic ? "A49F9914" : "420DBFF3"); other ROMs run at \(model.resolutions[0]) only."
             }
@@ -110,7 +142,9 @@ struct MachineSetup {
 
     private func romBytes() throws -> [UInt8] {
         let bytes = Array(try Data(contentsOf: rom))
-        guard bytes.count == model.romSize else { throw SetupError.notAROM(rom, size: bytes.count, model) }
+        guard bytes.count == model.romSize, MachineModel(romSize: bytes.count, head: Array(bytes.prefix(4))) == model else {
+            throw SetupError.notAROM(rom, size: bytes.count, model)
+        }
         let stored = bytes.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
         let checkedSize = model == .classic ? 256 * 1024 : bytes.count
         let checksum = stride(from: 4, to: checkedSize, by: 2).reduce(UInt32(0)) {
@@ -130,6 +164,13 @@ struct MachineSetup {
         }
     }
 
+    func classicII() throws -> MacintoshClassicII {
+        guard resolution == nil || resolution == model.resolutions[0] else {
+            throw SetupError.screenNeedsOtherROM(rom, resolution ?? "", model)
+        }
+        return try MacintoshClassicII(rom: romBytes())
+    }
+
     func quadra() throws -> Quadra700 {
         do {
             return try Quadra700(rom: romBytes(), monitor: resolution == "1024x768" ? .rgb1024x768 : .hiRes640x480,
@@ -143,6 +184,7 @@ struct MachineSetup {
     func engine(limit: UInt64?, turbo: Bool) throws -> any MachineEngine {
         switch model {
         case .classic: return MachineEmulator(machine: try classic(), limit: limit, turbo: turbo)
+        case .classicII: return MachineEmulator(machine: try classicII(), limit: limit, turbo: turbo)
         case .quadra700: return MachineEmulator(machine: try quadra(), limit: limit, turbo: turbo)
         }
     }

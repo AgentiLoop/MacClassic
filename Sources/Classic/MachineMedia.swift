@@ -144,7 +144,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
                 .map { URL(fileURLWithPath: $0) }
             if key == "RecentROMs" {
                 // Only the ROMs of the machine in the window; the other model has its own.
-                urls = urls.filter { (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) == setup.model.romSize }
+                urls = urls.filter { MachineModel(rom: $0) == setup.model }
             }
             for url in urls {
                 let entry = menu.addItem(withTitle: url.lastPathComponent, action: nil, keyEquivalent: "")
@@ -243,8 +243,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         let machine: any MachineEngine
         // A file that is no ROM for this machine is refused before anything stops.
         do { machine = try new.engine(limit: limit, turbo: engine.isTurbo) } catch {
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            let other = MachineModel(romSize: size).flatMap { $0 == setup.model ? nil : " To use it, choose Machine > Model > \($0.name)." } ?? ""
+            let other = MachineModel(rom: url).flatMap { $0 == setup.model ? nil : " To use it, choose Machine > Model > \($0.name)." } ?? ""
             return alert("\(url.lastPathComponent) cannot be used", error.localizedDescription + other)
         }
         let unsaved = stopped == nil && !(drives.disksClean && !drives.floppyHeld.contains(true))
