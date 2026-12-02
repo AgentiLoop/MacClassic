@@ -89,7 +89,9 @@ private final class NewDiskTestEngine: MachineEngine {
 }
 
 @MainActor
-@Test func newDiskPanelHonorsResponsesAndValidatesDestination() throws {
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACCLASSIC_RUN_VISIBLE_UI_TESTS"] == "1",
+               "Creates native panels and error sheets; requires explicit permission to run visible UI tests"))
+func newDiskPanelHonorsResponsesAndValidatesDestination() throws {
     _ = NSApplication.shared
     let fm = FileManager.default
     let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
