@@ -9,6 +9,11 @@ enum MachineModel: String, CaseIterable {
     var romSize: Int { self == .classic ? MacintoshBus.romSize : Quadra700Bus.romSize }
     /// Screen sizes, the machine's own first.
     var resolutions: [String] { self == .classic ? ["512x342", "800x600", "1024x768"] : ["640x480", "1024x768"] }
+    /// The processor upgrade this machine can be fitted with: its name in the Machine menu
+    /// and in the window's title.
+    var cpuUpgrade: (name: String, short: String)? {
+        self == .quadra700 ? ("Sonnet QuadDoubler (50 MHz 68040)", "QuadDoubler") : nil
+    }
 
     init?(romSize: Int) {
         guard let model = Self.allCases.first(where: { $0.romSize == romSize }) else { return nil }
@@ -68,14 +73,16 @@ struct StartupDisk {
     }
 }
 
-/// What is fixed when a Macintosh is switched on: which machine it is, its ROM and its
-/// screen. Changing any of them means building the machine again.
+/// What is fixed when a Macintosh is switched on: which machine it is, its ROM, its
+/// screen and its processor. Changing any of them means building the machine again.
 struct MachineSetup {
     var model: MachineModel
     var rom: URL
     /// Nil is the machine's own screen size.
     var resolution: String?
     var maximumColors = Quadra700.MaximumColors.millions
+    /// The model's `cpuUpgrade` is fitted.
+    var cpuUpgrade = false
 
     enum SetupError: LocalizedError {
         case notAROM(URL, size: Int, MachineModel)
@@ -126,7 +133,7 @@ struct MachineSetup {
     func quadra() throws -> Quadra700 {
         do {
             return try Quadra700(rom: romBytes(), monitor: resolution == "1024x768" ? .rgb1024x768 : .hiRes640x480,
-                                 maximumColors: maximumColors)
+                                 maximumColors: maximumColors, processor: cpuUpgrade ? .quadDoubler : .mc68040)
         } catch Quadra700BusError.unsupportedVideoROM {
             throw SetupError.screenNeedsOtherROM(rom, resolution ?? model.resolutions[0], model)
         }

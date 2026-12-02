@@ -182,6 +182,8 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var ended = false
     let turboItem = NSMenuItem(title: "Turbo", action: #selector(toggleTurbo), keyEquivalent: "t")
     let speedItem = NSMenuItem(title: "Show Speed", action: #selector(toggleSpeed), keyEquivalent: "")
+    /// Named after the model's processor upgrade and checked while it is fitted.
+    let upgradeItem = NSMenuItem(title: "CPU Upgrade", action: #selector(toggleCPUUpgrade), keyEquivalent: "")
     let discMenu = NSMenu(title: "Insert CD-ROM Disc")
     /// Names the ROM in use, at the top of Machine > ROM.
     let romItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -307,7 +309,7 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(imageView)
         app.activate(ignoringOtherApps: true)
-        log.write("Session started. Startup disk: \(media.boot?.path ?? "none")\(engine.isTurbo ? "; turbo" : "")")
+        log.write("Session started. Startup disk: \(media.boot?.path ?? "none")\(upgradeName.map { "; " + $0 } ?? "")\(engine.isTurbo ? "; turbo" : "")")
         startAudio()
         engine.start()
         // Collects audio a frame at a time (16.7 ms) and presents at most 60 frames a second.
@@ -334,17 +336,21 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.addTitlebarAccessoryViewController(status)
     }
 
+    /// The short name of the processor upgrade, while it is fitted.
+    var upgradeName: String? { setup.cpuUpgrade ? setup.model.cpuUpgrade?.short : nil }
+
     /// Names the disks in the drives, like the other emulators' windows; no counters.
     func updateTitle() {
         let defaults = UserDefaults.standard
         let model = setup.model.rawValue
         defaults.set(setup.resolution ?? setup.model.resolutions[0], forKey: "Resolution.\(model)")
         defaults.set(engine.isTurbo, forKey: "Turbo.\(model)")
+        defaults.set(setup.cpuUpgrade, forKey: "CPUUpgrade.\(model)")
         defaults.set(media.second?.path, forKey: "SecondDisk.\(model)")
         for drive in media.floppies.indices {
             defaults.set(media.floppies[drive]?.path, forKey: "Floppy\(drive).\(model)")
         }
-        var parts = [engine.machineName]
+        var parts = [engine.machineName + (upgradeName.map { " + " + $0 } ?? "")]
         if let boot = media.boot { parts.append("HD: " + boot.lastPathComponent) }
         if let second = media.second { parts.append("HD2: " + second.lastPathComponent) }
         if drives.hasFloppyDrive {

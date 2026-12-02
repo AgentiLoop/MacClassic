@@ -29,10 +29,11 @@ var diskPath: String?
 var writableDisk = false
 var noDisk = false
 var machineName: String?
-let usage = "Usage: Classic [ROM path] [instruction limit: default unlimited with --display, otherwise 100000; 0 = unlimited] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img | --no-disk (with --display: do not attach the startup disk last used)] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] [--turbo (with --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]\nWithout a ROM path the ROM last used in a window is used; with --display and none remembered, a file panel asks. Without --machine a ROM path decides by the file's size (512 KiB Classic, 1 MiB Quadra 700). With no arguments at all a window opens with the machine used last."
+let usage = "Usage: Classic [ROM path] [instruction limit: default unlimited with --display, otherwise 100000; 0 = unlimited] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img | --no-disk (with --display: do not attach the startup disk last used)] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] [--turbo (with --display: start unthrottled; Control-Command-T toggles)] [--cpu-upgrade (Quadra 700: Sonnet QuadDoubler, a 50 MHz 68040)] [--snapshot path.png]\nWithout a ROM path the ROM last used in a window is used; with --display and none remembered, a file panel asks. Without --machine a ROM path decides by the file's size (512 KiB Classic, 1 MiB Quadra 700). With no arguments at all a window opens with the machine used last."
 var resolution: String?
 var maximumColors: Quadra700.MaximumColors?
 var turbo = false
+var cpuUpgrade = false
 var floppyPaths = [String?](repeating: nil, count: FloppyPort.driveCount)
 var cdPath: String?
 var secondDiskPath: String?
@@ -51,6 +52,7 @@ while index < arguments.count {
         exit(0)
     case "--display": display = true
     case "--turbo": turbo = true
+    case "--cpu-upgrade": cpuUpgrade = true
     case "--thousands", "--millions":
         guard maximumColors == nil else {
             print("Choose only one of --thousands or --millions.")
@@ -155,6 +157,7 @@ let setup: MachineSetup = MainActor.assumeIsolated {
             resolution = saved
         }
         if !arguments.contains("--turbo") { turbo = defaults.bool(forKey: "Turbo.\(model.rawValue)") }
+        if !cpuUpgrade { cpuUpgrade = model.cpuUpgrade != nil && defaults.bool(forKey: "CPUUpgrade.\(model.rawValue)") }
         func rememberedPath(_ key: String) -> String? {
             guard let path = defaults.string(forKey: "\(key).\(model.rawValue)"),
                   FileManager.default.fileExists(atPath: path) else { return nil }
@@ -166,7 +169,8 @@ let setup: MachineSetup = MainActor.assumeIsolated {
             floppyPaths[drive] = floppyPaths[drive] ?? rememberedPath("Floppy\(drive)")
         }
     }
-    return MachineSetup(model: model, rom: rom, resolution: resolution, maximumColors: maximumColors ?? .millions)
+    return MachineSetup(model: model, rom: rom, resolution: resolution, maximumColors: maximumColors ?? .millions,
+                        cpuUpgrade: cpuUpgrade)
 }
 
 guard let limit = Int(limitText ?? (display ? "0" : "100000")),
@@ -177,6 +181,11 @@ guard let limit = Int(limitText ?? (display ? "0" : "100000")),
 
 if maximumColors != nil && (setup.model != .quadra700 || resolution != "1024x768") {
     print("--thousands and --millions require --machine quadra700 --resolution 1024x768.")
+    exit(2)
+}
+
+if cpuUpgrade && setup.model.cpuUpgrade == nil {
+    print("--cpu-upgrade requires --machine quadra700: there is no processor upgrade for the \(setup.model.name).")
     exit(2)
 }
 
@@ -292,7 +301,7 @@ if setup.model == .quadra700 {
             }
         }
         let media = try attachMedia(to: &machine)
-        print("Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(Quadra700Bus.romSize) ROM bytes.")
+        print("Quadra 700: \(cpuUpgrade ? "Sonnet QuadDoubler (50 MHz MC68040, \(Quadra700.instructionsPerSecond * 2) instructions per emulated second)" : "MC68040"), \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(Quadra700Bus.romSize) ROM bytes.")
         print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
         if display {
             MainActor.assumeIsolated { runWindow(machine, media: media) }

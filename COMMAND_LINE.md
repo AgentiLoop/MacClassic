@@ -21,8 +21,8 @@ a window. The same CLI remains available at
 No ROMs or disk images are copied into the bundle. Bundle preferences are separate
 from those of the unbundled executable, so select your ROM and disk on first launch.
 
-Windows remember screen size, turbo, second hard disk, floppy images and CD image
-per model. Explicit command-line options override those defaults. Headless runs
+Windows remember screen size, turbo, the processor upgrade, second hard disk, floppy
+images and CD image per model. Explicit command-line options override those defaults. Headless runs
 do not restore this media or these window settings. Missing images are skipped;
 unreadable or locked remembered auxiliary images leave their drives empty and
 produce a combined startup warning without blocking the other drives. An invalid
@@ -88,6 +88,7 @@ incompatible ROM or alteration outside that region. The ROM file is never writte
 | `--cd <image>` | ✓ | ✓ | Start with a CD-ROM image in the drive at SCSI ID 3. |
 | `--floppy <image>`, `--floppy2 <image>` | ✓ | ✓ | Start with a floppy disk image in floppy drive 1 or 2. A startup disk is started from. Any other disk mounts once Mac OS is running, as if it had been inserted then. |
 | `--turbo` | with `--display` | with `--display` | Start unthrottled: as many instructions a second as the host manages, instead of the emulated rate (19.6 million on the Quadra, the 7.8336 MHz clock on the Classic). Guest clocks and timers run fast and sound is muted while it is on. **Machine > Turbo** (Control-Command-T) switches it at any time. |
+| `--cpu-upgrade` | — | ✓ | Fit a Sonnet QuadDoubler, a 50 MHz 68040, in place of the 25 MHz one: 39.2 million instructions per emulated second instead of 19.6. See "Quadra 700 mode". Also **Machine > Sonnet QuadDoubler (50 MHz 68040)**. |
 | `--snapshot <file.png>` | ✓ | ✓ | Save the screen as a PNG when the run ends (instruction limit, halt or STOP). Closing the window does not save one. |
 
 Unknown options, missing values and invalid combinations print an error and exit
@@ -145,6 +146,20 @@ the Finder, but compatibility is incomplete.
     --machine quadra700 --disk IMG/macos755-quadra700.img --snapshot /tmp/quadra.png
 ```
 
+`--cpu-upgrade` fits a Sonnet QuadDoubler, which ran a 50 MHz MC68040 on the logic
+board's 25 MHz bus. The CPU core counts no cycles, so the upgrade is modelled as twice
+the instructions in the same emulated time (39,168,000 a second), memory and device
+accesses included: the most the card could give, not a measurement of one. Timers,
+video, sound and the clock keep their rates, so the Macintosh runs programs faster
+without its clock running fast, unlike `--turbo`. The host has to manage that rate; an
+Apple M4 does. Headless, the same emulated time takes twice the instruction limit.
+
+```sh
+# QuadDoubler in a window
+.build/release/Classic 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' \
+    --machine quadra700 --disk IMG/macos755-quadra700.img --display --cpu-upgrade
+```
+
 `1024x768` patches an in-memory copy of the 420DBFF3 ROM and gives the DAFB 4 MB
 of VRAM; it is not a stock Quadra monitor mode. Disk images need an Apple
 partition map with a 68000 driver; `Tools/prepare_scsi_disk.py` builds one.
@@ -192,6 +207,7 @@ at a halt, to `~/Library/Logs/MacClassic/Quadra700.log` or `MacintoshClassic.log
 | Startup Hard Disk…, Second Hard Disk…, Recent Hard Disks, Remove Second Hard Disk | Changes the image at SCSI ID 0 or 1. Mac OS finds hard disks when it starts, so each of these restarts the Macintosh after asking. Images are written in place when the file is writable. |
 | Restart Macintosh (⌃⌘R) | The reset switch. Also starts the machine again after a halt or Shut Down. |
 | Turbo (⌃⌘T) | Unthrottled speed; see `--turbo`. |
+| Sonnet QuadDoubler (50 MHz 68040) | Quadra 700 only; checked while fitted. Fits or takes out the processor upgrade (`--cpu-upgrade`) and restarts the Macintosh after asking, as a change of ROM does; the disks stay in their drives. |
 
 How the drives work:
 
