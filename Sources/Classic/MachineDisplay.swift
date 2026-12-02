@@ -406,6 +406,7 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Mac OS ejected a disk (dragged to the Trash, Put Away, Eject Disk): the drive is empty.
     private func noticeEjects() {
+        UserDefaults.standard.set(drives.cdImagePath, forKey: "CDImage.\(setup.model.rawValue)")
         var changed = false
         for drive in media.floppies.indices {
             if drives.floppies[drive].present { floppySeen[drive] = true } else if floppySeen[drive], let floppy = media.floppies[drive] {
