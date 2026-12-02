@@ -17,6 +17,7 @@ protocol EmulatedMachine: MediaMachine, SendableMetatype {
     var programCounter: UInt32 { get }
     /// The CPU has stopped with every interrupt masked, as Shut Down leaves it.
     var isPoweredDown: Bool { get }
+    var parameterRAM: [UInt8] { get set }
     /// Runs the machine for `units`, give or take an instruction.
     mutating func advance(units: UInt64) throws
     /// The sound made since the last call, interleaved by channel.
@@ -186,6 +187,9 @@ final class MachineEmulator<Machine: EmulatedMachine>: MachineEngine, @unchecked
         self.machine = machine
         self.limit = limit
         self.turbo = turbo
+        if let saved = UserDefaults.standard.data(forKey: "PRAM.\(Machine.displayName)"), saved.count == 256 {
+            self.machine.parameterRAM = Array(saved)
+        }
         drives = DriveStatus(machine)
     }
 
@@ -237,6 +241,9 @@ final class MachineEmulator<Machine: EmulatedMachine>: MachineEngine, @unchecked
     }
 
     func takeMedia(from other: any MediaMachine) {
+        if let previous = other as? any EmulatedMachine {
+            machine.parameterRAM = previous.parameterRAM
+        }
         machine.takeMedia(from: other)
         drives = DriveStatus(machine)
     }
@@ -266,6 +273,7 @@ final class MachineEmulator<Machine: EmulatedMachine>: MachineEngine, @unchecked
     }
 
     private func run() {
+        defer { UserDefaults.standard.set(Data(machine.parameterRAM), forKey: "PRAM.\(Machine.displayName)") }
         let rate = Machine.unitsPerSecond, frame = Machine.unitsPerFrame
         var clockOrigin = ProcessInfo.processInfo.systemUptime
         var unitOrigin = machine.elapsedUnits
