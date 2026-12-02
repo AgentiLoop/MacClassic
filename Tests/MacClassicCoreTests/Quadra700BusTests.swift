@@ -3,6 +3,18 @@ import Foundation
 @testable import MacClassicCore
 @testable import M68K
 
+@Test func quadraSoftPowerRequiresOutputDrivenLow() throws {
+    var bus = try Quadra700Bus(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    #expect(!bus.powerOffRequested)
+    try bus.writeByte(0x42, at: 0x5000_2000)
+    try bus.writeByte(0x99, at: 0x5000_2400)
+    #expect(!bus.powerOffRequested)
+    try bus.writeByte(0x9D, at: 0x5000_2400)
+    #expect(bus.powerOffRequested)
+    try bus.writeByte(0x46, at: 0x5000_2000)
+    #expect(!bus.powerOffRequested)
+}
+
 @Test func quadra700WideAccessMatchesByteDecodeAtBoundaries() throws {
     let rom = (0..<Quadra700Bus.romSize).map { UInt8(truncatingIfNeeded: $0) }
     for contiguous in [false, true] {
