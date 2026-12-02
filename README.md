@@ -38,16 +38,18 @@ in [COMMAND_LINE.md](COMMAND_LINE.md).** In short:
 - `--thousands` / `--millions`: Quadra 1024×768 deepest colour mode.
 - `--snapshot path.png`: save the screen when the run ends.
 
-Click the display to capture input; that first click is not sent to the guest.
-Escape releases input, and losing focus releases it too. Command-Q remains a host
+Click the display to capture the mouse; that first click is not sent to the guest.
+Escape releases it, and losing focus releases it too. Command-Q remains a host
 quit shortcut. Other supported keys and mouse motion are forwarded to ADB
-(`Sources/Classic/ClassicDisplay.swift:45–139,187–190,256–267`).
+(`Sources/Classic/MachineDisplay.swift`).
 
-The window preserves its last frame after execution halts and reports the reason
-in its title. Audio startup is attempted automatically in display mode; failure
-is reported without preventing the window from running. Pacing runs one emulated
-raster frame per host timer tick, without a catch-up loop
-(`Sources/Classic/ClassicDisplay.swift:207–253`).
+Both machines share one window: the title names the disks in the drives, lights
+beside it show drive activity, and the Machine menu inserts floppy disks and CD-ROMs
+and changes hard disks (`COMMAND_LINE.md`, "Drives and the Machine menu"). The window
+preserves its last frame after execution halts and reports a halt in an alert. Audio
+startup is attempted automatically in display mode; failure is logged without
+preventing the window from running. Emulation runs on its own thread, paced to the
+machine's clock (`Sources/Classic/MachineEmulator.swift`).
 
 Headless exit codes are 0 for normal completion/STOP, 1 for an execution diagnostic,
 and 2 for argument/load/snapshot errors. Display mode returns 0 when its run loop
@@ -78,9 +80,9 @@ returns; this does not certify guest boot success (`Sources/Classic/main.swift`)
   and input latches remain unmodelled (`Sources/MacClassicCore/VIA6522.swift:1–10`).
 - **Floppy:** idle SWIM register state and motor shutdown delay, without attached
   drives or disk transfers (`Sources/MacClassicCore/SWIM.swift:1–25,68–104`). The
-  Quadra 700 instead has two floppy drives that bypass the SWIM, a CD-ROM drive and a
-  second hard disk, all reachable from its window's Machine menu; see
-  `COMMAND_LINE.md`, "Quadra 700 drives and the Machine menu".
+  Both machines instead have two floppy drives that bypass the SWIM, a CD-ROM drive
+  and a second hard disk, all reachable from the window's Machine menu; see
+  `COMMAND_LINE.md`, "Drives and the Machine menu".
 
 ### Quadra 700 colour-mode compatibility
 

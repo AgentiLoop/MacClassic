@@ -17,7 +17,7 @@ ROMs and disk images are not included; supply your own.
 | Argument | Meaning |
 |---|---|
 | `<ROM path>` | Required. A 512 KiB Macintosh Classic ROM, or a 1 MiB Quadra 700 ROM with `--machine quadra700`. |
-| `[instruction limit]` | Optional number of instructions to run. Default 100,000, except Quadra `--display`, which defaults to `0`. `0` means unlimited and is accepted only for the Quadra; for a long Classic session use a large number such as `9223372036854775807`. |
+| `[instruction limit]` | Optional number of instructions to run. Default 100,000 headless and `0` with `--display`. `0` means unlimited and is accepted with `--display` or for the Quadra; for a long Classic session use a large number such as `9223372036854775807`. |
 
 ## Options
 
@@ -29,10 +29,10 @@ ROMs and disk images are not included; supply your own.
 | `--writable-disk <image>` | ✓ | ✓ | Attach a disk image read/write as SCSI ID 0. The file is changed in place; use a copy. Cannot be combined with `--disk`. |
 | `--resolution <WxH>` | `512x342` (default), `800x600`, `1024x768` | `640x480` (default), `1024x768` | Screen size. Non-default sizes patch an in-memory copy of the ROM and require the exact supported ROM. |
 | `--thousands` / `--millions` | — | with `--resolution 1024x768` | Deepest colour mode offered at 1024×768 (default `--millions`). Only one can be given. |
-| `--second-disk <image>` | — | ✓ | Attach a second hard disk image as SCSI ID 1, written in place when the file is writable. |
-| `--cd <image>` | — | ✓ | Start with a CD-ROM image in the drive at SCSI ID 3. |
-| `--floppy <image>`, `--floppy2 <image>` | — | ✓ | Start with a floppy disk image in floppy drive 1 or 2. As on a real Macintosh, a floppy that is not a startup disk is ejected at power-on; insert it from the Machine menu once the Desktop is up. |
-| `--turbo` | — | with `--display` | Start unthrottled: as many instructions a second as the host manages, instead of the emulated 19.6 million. Guest clocks and timers run fast and sound is muted while it is on. **Machine > Turbo** (Control-Command-T) switches it at any time. |
+| `--second-disk <image>` | ✓ | ✓ | Attach a second hard disk image as SCSI ID 1, written in place when the file is writable. |
+| `--cd <image>` | ✓ | ✓ | Start with a CD-ROM image in the drive at SCSI ID 3. |
+| `--floppy <image>`, `--floppy2 <image>` | ✓ | ✓ | Start with a floppy disk image in floppy drive 1 or 2. As on a real Macintosh, a floppy that is not a startup disk is ejected at power-on; insert it from the Machine menu once the Desktop is up. |
+| `--turbo` | with `--display` | with `--display` | Start unthrottled: as many instructions a second as the host manages, instead of the emulated rate (19.6 million on the Quadra, the 7.8336 MHz clock on the Classic). Guest clocks and timers run fast and sound is muted while it is on. **Machine > Turbo** (Control-Command-T) switches it at any time. |
 | `--snapshot <file.png>` | ✓ | ✓ | Save the screen as a PNG when the run ends (instruction limit, halt or STOP). Closing the window does not save one. |
 
 Unknown options, missing values and invalid combinations print an error and exit
@@ -97,19 +97,23 @@ partition map with a 68000 driver; `Tools/prepare_scsi_disk.py` builds one.
 
 - Click the screen to capture the mouse; that click is not sent to the Mac.
 - **Escape** releases the mouse. Switching away from the window releases it too.
+- The keyboard goes to the Mac whenever the window is in front, captured or not.
 - **Command-Q** quits the emulator; other Command combinations go to the Mac.
-  The Quadra window's own shortcuts use Control-Command.
-- When execution stops, the last frame stays on screen. The Classic window's title
-  shows why; the Quadra window shows an alert for a halt.
+  The window's own shortcuts use Control-Command.
+- When execution stops, the last frame stays on screen, and an alert reports a halt.
 
-## Quadra 700 drives and the Machine menu
+Both machines have the same window: emulation on its own thread paced to real time,
+the title and drive lights described below, and the Machine and View menus.
 
-The Quadra window's title names what is in each drive (`HD`, `HD2`, `FD1`, `FD2`, `CD`), and
+## Drives and the Machine menu
+
+Both machines have two floppy drives, a CD-ROM drive and room for a second hard
+disk. The window's title names what is in each drive (`HD`, `HD2`, `FD1`, `FD2`, `CD`), and
 lights at the left of the title bar show activity: green for reading, orange for
 writing, gray when idle. Instruction counts, speed and the program counter are not in
 the title: they are written every ten seconds, with media changes and the registers
-at a halt, to `~/Library/Logs/MacClassic/Quadra700.log` (**View > Show Log in
-Finder**). **View > Show Speed** puts the speed at the right of the title bar.
+at a halt, to `~/Library/Logs/MacClassic/Quadra700.log` or `MacintoshClassic.log`
+(**View > Show Log in Finder**). **View > Show Speed** puts the speed at the right of the title bar.
 
 | Machine menu | What it does |
 |---|---|
@@ -132,8 +136,9 @@ How the drives work:
 - **Floppy** has no SWIM chip behind it. The ROM's `.Sony` driver is replaced in memory
   by a small driver (`Tools/FloppyDriver.c`) that reads and writes sectors through an
   emulator port, so any system that uses the ROM driver sees ordinary floppy drives.
-  There are two, numbered 1 and 2 as Mac OS numbers the internal and external drive; a
-  real Quadra 700 has one and no connector for another. Both can hold a disk at once,
+  There are two, numbered 1 and 2 as Mac OS numbers the internal and external drive. A
+  real Quadra 700 has one and no connector for another; a real Classic has one and a
+  port for a second. The driver is 68000 code, the same on both machines. Both can hold a disk at once,
   and files copy between them. One image cannot be in both drives.
   At power-on the ROM reads the boot blocks of a floppy in either drive and ejects one
   that is not a startup disk; it runs the boot blocks of one in drive 1 that is (starting
