@@ -30,6 +30,11 @@ public struct Quadra700 {
         bus = try Quadra700Bus(rom: prepared)
         bus.hasFloppyDrive = floppy
         bus.video.monitor = monitor
+        // A crash of the guest is the guest's to report: an unassigned opcode and an
+        // instruction at an odd address take their exceptions, as on the hardware, and
+        // the system shows its error alert. They do not halt the emulator.
+        cpu.stopsOnIllegalInstruction = false
+        cpu.stopsOnAddressError = false
         try reset()
     }
 
