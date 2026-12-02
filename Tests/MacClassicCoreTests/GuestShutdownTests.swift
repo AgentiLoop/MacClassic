@@ -80,3 +80,80 @@ import MacClassicCore
     #expect(reopened.canEject, "Clean unmount flags were not persisted")
     try reopened.eject()
 }
+
+/// Opt-in Classic counterpart; the source image must have Desktop Import installed.
+@Test func classicGuestShutdownUnmountsStartupDisk() throws {
+    let env = ProcessInfo.processInfo.environment
+    guard let diskPath = env["MACCLASSIC_CLASSIC_SHUTDOWN_TEST_DISK"],
+          let romPath = env["MACCLASSIC_CLASSIC_SHUTDOWN_TEST_ROM"] else { return }
+    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.copyItem(at: URL(fileURLWithPath: diskPath), to: temporary)
+    defer { try? FileManager.default.removeItem(at: temporary) }
+    var machine = try MacintoshClassic(rom: Array(Data(contentsOf: URL(fileURLWithPath: romPath))))
+    try machine.bus.scsi.attachWritableDisk(at: temporary)
+    let inbox = machine.bus.scsi.disk!.desktopTransfer
+    func advance(_ instructions: Int) throws {
+        for _ in 0..<instructions { try machine.step() }
+    }
+    for instruction in 0..<700_000_000 {
+        try machine.step()
+        if inbox.ready { break }
+        if instruction % 20_000_000 == 10_000_000 { machine.bus.adb.key(0x24, down: true) }
+        if instruction % 20_000_000 == 11_000_000 { machine.bus.adb.key(0x24, down: false) }
+    }
+    machine.bus.adb.releaseInput()
+    try #require(inbox.ready, "Desktop Import did not start")
+    try advance(10_000_000)
+    try #require(!machine.bus.scsi.disk!.canEject, "Startup disk was not mounted")
+    func label(_ text: String) throws -> CGPoint {
+        let width = machine.bus.displayWidth, height = machine.bus.displayHeight
+        let provider = CGDataProvider(data: Data(machine.bus.screenPixels()) as CFData)!
+        let frame = CGImage(width: width, height: height, bitsPerComponent: 8,
+                            bitsPerPixel: 8, bytesPerRow: width,
+                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+                            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        let image = CIImage(cgImage: frame).transformed(by: CGAffineTransform(scaleX: 3, y: 3))
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(ciImage: image).perform([request])
+        let observations = request.results ?? []
+        print("Classic labels: \(observations.compactMap { $0.topCandidates(1).first?.string })")
+        for observation in observations {
+            guard let candidate = observation.topCandidates(1).first,
+                  let range = candidate.string.range(of: text),
+                  let box = try candidate.boundingBox(for: range)?.boundingBox else { continue }
+            return CGPoint(x: box.midX * Double(width), y: (1 - box.midY) * Double(height))
+        }
+        throw NSError(domain: "GuestShutdownTest", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "Classic label not found: \(text)"])
+    }
+    func move(to point: CGPoint, down: Bool) throws {
+        for _ in 0..<800 {
+            let y = Int(Int16(bitPattern: try machine.bus.readWord(at: 0x830)))
+            let x = Int(Int16(bitPattern: try machine.bus.readWord(at: 0x832)))
+            let dx = Int(point.x) - x, dy = Int(point.y) - y
+            if abs(dx) <= 1 && abs(dy) <= 1 { return }
+            machine.bus.adb.mouse(dx: max(-2, min(2, dx)), dy: max(-2, min(2, dy)), down: down)
+            try advance(100_000)
+        }
+        throw NSError(domain: "GuestShutdownTest", code: 2,
+                      userInfo: [NSLocalizedDescriptionKey: "Classic mouse did not reach menu label"])
+    }
+    try move(to: label("Special"), down: false)
+    machine.bus.adb.mouse(dx: 0, dy: 0, down: true)
+    try advance(1_000_000)
+    try move(to: label("Shut Down"), down: true)
+    machine.bus.adb.mouse(dx: 0, dy: 0, down: false)
+    // Classic remains in the ROM's interactive safe-to-switch-off dialog, not STOP.
+    // Verify the actual shutdown screen and disk state rather than requiring soft power-off.
+    try advance(100_000_000)
+    print("Classic shutdown PC: \(String(machine.cpu.programCounter, radix: 16)), stopped=\(machine.cpu.isStopped), SR=\(String(machine.cpu.statusRegister, radix: 16)), canEject=\(machine.bus.scsi.disk!.canEject)")
+    _ = try label("It is now safe to switch off your Macintosh.")
+    _ = try label("Restart")
+    #expect(machine.bus.scsi.disk!.canEject, "Classic displayed shutdown before clean disk unmount")
+    try machine.bus.scsi.disk!.eject()
+    let reopened = try SCSIDisk(writableImageAt: temporary)
+    #expect(reopened.canEject, "Classic clean unmount flags were not persisted")
+    try reopened.eject()
+}
