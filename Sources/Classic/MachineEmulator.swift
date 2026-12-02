@@ -275,7 +275,6 @@ final class MachineEmulator<Machine: EmulatedMachine>: MachineEngine, @unchecked
     }
 
     private func run() {
-        defer { UserDefaults.standard.set(Data(machine.parameterRAM), forKey: "PRAM.\(Machine.displayName)") }
         let rate = Machine.unitsPerSecond, frame = Machine.unitsPerFrame
         var clockOrigin = ProcessInfo.processInfo.systemUptime
         var unitOrigin = machine.elapsedUnits
@@ -359,21 +358,28 @@ final class MachineEmulator<Machine: EmulatedMachine>: MachineEngine, @unchecked
             reason = "halted: \(error)"
         }
         let audio = machine.drainAudio()
-        // Changes that arrived while stopping still take effect.
-        let leftover: [EmulatorInput] = lock.withLock {
-            active = false
-            defer { inputs.removeAll() }
-            return inputs
-        }
-        _ = handle(leftover)
-        let driveStatus = DriveStatus(machine)
-        let picture = machine.framebuffer()
-        lock.withLock {
-            if !audio.isEmpty { audioChunks.append(audio) }
-            video = picture
-            status = (machine.executedInstructions, machine.programCounter)
-            drives = driveStatus
-            finishReason = reason
+        // Keep ownership until final state is published. Commands arriving during
+        // scanout or PRAM saving must also be handled before exposing an idle machine.
+        while true {
+            let leftover: [EmulatorInput] = lock.withLock {
+                defer { inputs.removeAll() }
+                return inputs
+            }
+            _ = handle(leftover)
+            let driveStatus = DriveStatus(machine)
+            let picture = machine.framebuffer()
+            UserDefaults.standard.set(Data(machine.parameterRAM), forKey: "PRAM.\(Machine.displayName)")
+            let finished = lock.withLock {
+                guard inputs.isEmpty else { return false }
+                if !audio.isEmpty { audioChunks.append(audio) }
+                video = picture
+                status = (machine.executedInstructions, machine.programCounter)
+                drives = driveStatus
+                finishReason = reason
+                active = false
+                return true
+            }
+            if finished { return }
         }
     }
 }
