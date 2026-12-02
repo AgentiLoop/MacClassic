@@ -1,3 +1,5 @@
+### Note this software is in early alpha stage. Many things are not finished and may break.
+
 # MacClassic
 
 A Macintosh Classic emulator in Swift, with an experimental Quadra 700 mode.
