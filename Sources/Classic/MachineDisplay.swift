@@ -239,6 +239,11 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         drives = engine.collect().drives
     }
 
+    private func startAudio() {
+        audio.report = { [weak self] in self?.log.write($0) }
+        do { try audio.start() } catch { log.write("Audio unavailable: \(error)") }
+    }
+
     /// Puts another machine in the window and switches it on: the same model around another
     /// ROM, or the other model. The old machine has stopped, and its disks have been moved
     /// to the new one or closed.
@@ -248,7 +253,7 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
             audio.stop()
             audio = ClassicAudio(sampleRate: new.audioSampleRate, channels: UInt32(new.audioChannels))
             log = StatusLog(name: new.machineName.replacingOccurrences(of: " ", with: ""))
-            do { try audio.start() } catch { log.write("Audio unavailable: \(error)") }
+            startAudio()
         }
         engine = new
         self.setup = setup
@@ -284,7 +289,7 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeFirstResponder(imageView)
         app.activate(ignoringOtherApps: true)
         log.write("Session started. Startup disk: \(media.boot?.path ?? "none")\(engine.isTurbo ? "; turbo" : "")")
-        do { try audio.start() } catch { log.write("Audio unavailable: \(error)") }
+        startAudio()
         engine.start()
         // Collects audio a frame at a time (16.7 ms) and presents at most 60 frames a second.
         timer = Timer(timeInterval: 1.0 / 120, target: self, selector: #selector(tick), userInfo: nil, repeats: true)

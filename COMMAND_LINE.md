@@ -157,6 +157,12 @@ partition map with a 68000 driver; `Tools/prepare_scsi_disk.py` builds one.
 - **Command-Q** quits the emulator; other Command combinations go to the Mac.
   The window's own shortcuts use Control-Command.
 - When execution stops, the last frame stays on screen, and an alert reports a halt.
+- Sound restarts by itself when its output stops: macOS stops an application's sound
+  when the output device or its format changes (headphones, a display with speakers
+  going to sleep, another device chosen in System Settings). The log notes each
+  restart. If there is no usable output, the window runs silent and tries again every
+  two seconds while the Mac makes sound. Checked by moving the emulator's own output
+  between devices; changing the system's default device has not been tried.
 
 Both machines have the same window: emulation on its own thread paced to real time,
 the title and drive lights described below, and the Machine and View menus.

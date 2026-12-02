@@ -63,7 +63,8 @@ changes the ROM, inserts floppy disks and CD-ROMs and changes hard disks
 (`COMMAND_LINE.md`, "Drives and the Machine menu"). The window
 preserves its last frame after execution halts and reports a halt in an alert. Audio
 startup is attempted automatically in display mode; failure is logged without
-preventing the window from running. Emulation runs on its own thread, paced to the
+preventing the window from running, and sound starts again after its output device
+changes (`Sources/Classic/ClassicAudio.swift`). Emulation runs on its own thread, paced to the
 machine's clock (`Sources/Classic/MachineEmulator.swift`).
 
 Headless exit codes are 0 for normal completion/STOP, 1 for an execution diagnostic,
