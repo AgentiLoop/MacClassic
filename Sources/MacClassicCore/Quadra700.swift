@@ -192,9 +192,10 @@ public struct Quadra700Bus: M68KBus {
     /// VIA2 CB2 active low (MAME macqd700/dafb turboscsi).
     public var scsi = NCR53C96()
     public var video = DAFB()
-    /// The floppy drive behind the replacement .Sony driver, at $50F38000.
-    public var floppy = FloppyPort()
-    /// Whether the ROM carries the driver that uses `floppy`.
+    /// The floppy drives behind the replacement .Sony driver: drive 1 at $50F38000 and
+    /// drive 2 at $50F38020. A real Quadra 700 has one drive and no port for another.
+    public var floppies = [FloppyPort](repeating: FloppyPort(), count: FloppyPort.driveCount)
+    /// Whether the ROM carries the driver that uses `floppies`.
     public internal(set) var hasFloppyDrive = false
     /// SONIC at $5000A000; its interrupt drives VIA2 PA0 active low.
     public var ethernet = SONIC()
@@ -270,7 +271,9 @@ public struct Quadra700Bus: M68KBus {
             defer { updateSCSIInterrupt() }
             return scsi.readDMA()
         case 0x1_E000..<0x2_0000: return address & 1 == 0 ? try swim.read(UInt8((offset >> 9) & 15)) : 0
-        case FloppyPort.offset..<(FloppyPort.offset + FloppyPort.length): return floppy.read(Int(offset - FloppyPort.offset))
+        case FloppyPort.offset..<(FloppyPort.offset + FloppyPort.spacing * UInt32(FloppyPort.driveCount)):
+            let register = offset - FloppyPort.offset
+            return floppies[Int(register / FloppyPort.spacing)].read(Int(register % FloppyPort.spacing))
         case 0xC000..<0xE000:
             guard address & 1 == 0 else { return 0 }
             let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
@@ -312,7 +315,9 @@ public struct Quadra700Bus: M68KBus {
             try scsi.writeDMA(value)
             updateSCSIInterrupt()
         case 0x1_E000..<0x2_0000: if address & 1 == 0 { try swim.write(value, to: UInt8((offset >> 9) & 15)) }
-        case FloppyPort.offset..<(FloppyPort.offset + FloppyPort.length): floppy.write(value, to: Int(offset - FloppyPort.offset))
+        case FloppyPort.offset..<(FloppyPort.offset + FloppyPort.spacing * UInt32(FloppyPort.driveCount)):
+            let register = offset - FloppyPort.offset
+            floppies[Int(register / FloppyPort.spacing)].write(value, to: Int(register % FloppyPort.spacing))
         case 0xC000..<0xE000:
             guard address & 1 == 0 else { return }
             let channel: SCC8530.Channel = address & 2 == 0 ? .b : .a
@@ -507,7 +512,7 @@ public struct Quadra700Bus: M68KBus {
         swim.reset()
         ethernet.reset()
         scsi.reset()
-        floppy.reset()
+        for drive in floppies.indices { floppies[drive].reset() }
         via2.setLine(.ca1, high: true)
         rtc.resetSerial()
         via1.inputA = 0xC1

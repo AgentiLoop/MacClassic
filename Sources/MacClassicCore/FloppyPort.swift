@@ -61,6 +61,7 @@ public final class FloppyDisk: @unchecked Sendable, Equatable {
 }
 
 /// The hardware half of the replacement .Sony driver (`FloppyDriver`): one floppy drive as
+/// a block device; the machine has `driveCount` of them, `spacing` bytes apart. Each is
 /// a block device, with no SWIM chip, flux or timing behind it. The driver moves a sector
 /// at a time through a 512-byte buffer. Not a model of any real hardware.
 ///
@@ -72,9 +73,11 @@ public final class FloppyDisk: @unchecked Sendable, Equatable {
 ///   $10 data: the next long of the buffer (read and write)
 ///   $14 'MCFD' (read)
 public struct FloppyPort: Equatable, Sendable {
-    /// Offset in the Quadra's I/O window: the guest address is $50F38000.
+    /// Offset of drive 1 in the Quadra's I/O window: the guest address is $50F38000.
+    /// Drive 2 follows at $50F38020.
     public static let offset: UInt32 = 0x3_8000
-    public static let length: UInt32 = 0x18
+    public static let spacing: UInt32 = 0x20
+    public static let driveCount = 2
 
     public enum Command: UInt32 {
         /// Fill the buffer from the selected sector, and rewind.

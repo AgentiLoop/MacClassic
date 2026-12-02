@@ -201,10 +201,33 @@ private func romWithSony(size: Int) -> [UInt8] {
     #expect(try bus.readLong(at: 0x50F3_8014) == 0x4D43_4644 && bus.readLong(at: 0x50F3_8000) == 0)
     let url = try temporaryFile(sectors(4))
     defer { try? FileManager.default.removeItem(at: url) }
-    bus.floppy.insert(try FloppyDisk(url: url))
+    bus.floppies[0].insert(try FloppyDisk(url: url))
     bus.needsAttention = false
     #expect(try bus.readLong(at: 0x50F3_8000) == 5 && bus.needsAttention)
     try bus.writeLong(1, at: 0x50F3_8008)
     try bus.writeLong(FloppyPort.Command.read.rawValue, at: 0x50F3_800C)
     #expect(try bus.readLong(at: 0x50F3_800C) == 0 && bus.readLong(at: 0x50F3_8010) == 0x0202_0202)
+
+    // Drive 2 is a port of its own, 32 bytes on: empty until it gets a disk, with its
+    // own buffer and sector register.
+    #expect(bus.floppies.count == 2)
+    #expect(try bus.readLong(at: 0x50F3_8034) == 0x4D43_4644 && bus.readLong(at: 0x50F3_8020) == 0 && bus.readLong(at: 0x50F3_8024) == 0)
+    #expect(try bus.readLong(at: 0x50F3_8018) == 0 && bus.readLong(at: 0x50F3_8038) == 0 && bus.readLong(at: 0x50F3_8040) == 0)
+    let second = try temporaryFile(sectors(6).reversed())
+    defer { try? FileManager.default.removeItem(at: second) }
+    bus.floppies[1].insert(try FloppyDisk(url: second))
+    #expect(try bus.readLong(at: 0x50F3_8020) == 5 && bus.readLong(at: 0x50F3_8024) == 6 && bus.readLong(at: 0x50F3_8004) == 4)
+    try bus.writeLong(0, at: 0x50F3_8028)
+    try bus.writeLong(FloppyPort.Command.read.rawValue, at: 0x50F3_802C)
+    #expect(try bus.readLong(at: 0x50F3_8030) == 0x0606_0606 && bus.readLong(at: 0x50F3_8010) == 0x0202_0202)
+    #expect(try bus.readLong(at: 0x50F3_8008) == 1 && bus.readLong(at: 0x50F3_8028) == 0)
+    // Accepting and ejecting one drive leaves the other alone; a reset forgets both.
+    try bus.writeLong(FloppyPort.Command.accept.rawValue, at: 0x50F3_802C)
+    #expect(bus.floppies[1].heldByGuest && !bus.floppies[0].heldByGuest)
+    try bus.writeLong(FloppyPort.Command.accept.rawValue, at: 0x50F3_800C)
+    try bus.writeLong(FloppyPort.Command.eject.rawValue, at: 0x50F3_800C)
+    #expect(bus.floppies[0].disk == nil && bus.floppies[0].guestEjects == 1 && bus.floppies[1].disk != nil && bus.floppies[1].guestEjects == 0)
+    bus.resetDevices()
+    #expect(!bus.floppies[1].heldByGuest && bus.floppies[1].disk != nil)
+    #expect(try bus.readLong(at: 0x50F3_8020) == 5)
 }
