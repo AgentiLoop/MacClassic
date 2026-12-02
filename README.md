@@ -230,8 +230,10 @@ Reset cancels a transfer and clears serial output while retaining parameter byte
 stored seconds and protection (`Sources/MacClassicCore/RTCParameterRAM.swift:5–87`;
 `Sources/MacClassicCore/MacintoshBus.swift:36–43,166–172,229–237`).
 
-The seconds register starts at zero and can be read/written, but does not tick.
-Host-time synchronization and PRAM persistence across launches remain unfinished.
+On both machines the seconds register is set from the host's local time at launch and
+advances once per emulated second; it can be read and written. The guest's clock
+therefore drifts from the host's whenever emulation is paused, slowed or in turbo.
+PRAM persistence across launches remains unfinished.
 This is a serial PRAM subset, not a complete real-time clock
 (`Sources/MacClassicCore/RTCParameterRAM.swift:5–23,54–82`).
 

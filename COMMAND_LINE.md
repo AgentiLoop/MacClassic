@@ -31,7 +31,7 @@ ROMs and disk images are not included; supply your own.
 | `--thousands` / `--millions` | — | with `--resolution 1024x768` | Deepest colour mode offered at 1024×768 (default `--millions`). Only one can be given. |
 | `--second-disk <image>` | ✓ | ✓ | Attach a second hard disk image as SCSI ID 1, written in place when the file is writable. |
 | `--cd <image>` | ✓ | ✓ | Start with a CD-ROM image in the drive at SCSI ID 3. |
-| `--floppy <image>`, `--floppy2 <image>` | ✓ | ✓ | Start with a floppy disk image in floppy drive 1 or 2. As on a real Macintosh, a floppy that is not a startup disk is ejected at power-on; insert it from the Machine menu once the Desktop is up. |
+| `--floppy <image>`, `--floppy2 <image>` | ✓ | ✓ | Start with a floppy disk image in floppy drive 1 or 2. A startup disk is started from. Any other disk mounts once Mac OS is running, as if it had been inserted then. |
 | `--turbo` | with `--display` | with `--display` | Start unthrottled: as many instructions a second as the host manages, instead of the emulated rate (19.6 million on the Quadra, the 7.8336 MHz clock on the Classic). Guest clocks and timers run fast and sound is muted while it is on. **Machine > Turbo** (Control-Command-T) switches it at any time. |
 | `--snapshot <file.png>` | ✓ | ✓ | Save the screen as a PNG when the run ends (instruction limit, halt or STOP). Closing the window does not save one. |
 
@@ -140,9 +140,12 @@ How the drives work:
   real Quadra 700 has one and no connector for another; a real Classic has one and a
   port for a second. The driver is 68000 code, the same on both machines. Both can hold a disk at once,
   and files copy between them. One image cannot be in both drives.
-  At power-on the ROM reads the boot blocks of a floppy in either drive and ejects one
-  that is not a startup disk; it runs the boot blocks of one in drive 1 that is (starting
-  up from drive 2 is untested). Formatting from Mac OS succeeds without
+  A real Macintosh ejects a floppy it finds at power-on that is not a startup disk.
+  Here the driver keeps such a disk (one whose first sector does not begin with the
+  boot block signature `LK`) from the ROM and presents it once the system is running,
+  so it mounts with the Desktop. The ROM runs the boot blocks of a disk that has them
+  (seen from drive 1 on the Classic and drive 2 on the Quadra, using a boot block that
+  only loops; no real startup floppy has been tried). Formatting from Mac OS succeeds without
   touching the image; low-level copy modes of Disk Copy are not supported.
 - Reading a physical disc has been tested against a disk image attached as a raw
   device, not against an optical drive.

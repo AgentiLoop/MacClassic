@@ -88,6 +88,13 @@ static void accept(U8 *s, Port port, U32 status) {
     port[COMMAND] = ACCEPT;
 }
 
+/* Whether the disk in the drive has boot blocks ('LK'). */
+static int startupDisk(Port port) {
+    port[BLOCK] = 0;
+    port[COMMAND] = READ;
+    return port[COMMAND] == 0 && port[DATA] >> 16 == 0x4C4B;
+}
+
 int driverOpen(U8 *pb, U8 *dce) {
     U8 *s;
     U32 status;
@@ -106,7 +113,10 @@ int driverOpen(U8 *pb, U8 *dce) {
         s[NEWINTF] = 0xFF;
         s[MFMDRIVE] = 0xFF; /* a SuperDrive */
         status = PORT(drive)[STATUS];
-        if (status & PRESENT) accept(s, PORT(drive), status);
+        /* The ROM ejects a disk it cannot start up from, so only a startup disk is in
+         * the drive from the beginning. Any other waits for accRun, which first runs
+         * when the system is up, and mounts then as a disk put in at that moment. */
+        if ((status & PRESENT) && startupDisk(PORT(drive))) accept(s, PORT(drive), status);
         addDrive(s + QLINK, (U32)drive << 16 | *(U16 *)(dce + DCTLREFNUM));
     }
     return 0;
