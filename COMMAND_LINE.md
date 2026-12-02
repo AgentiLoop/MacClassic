@@ -31,7 +31,7 @@ ROMs and disk images are not included; supply your own.
 | `--thousands` / `--millions` | — | with `--resolution 1024x768` | Deepest colour mode offered at 1024×768 (default `--millions`). Only one can be given. |
 | `--second-disk <image>` | — | ✓ | Attach a second hard disk image as SCSI ID 1, written in place when the file is writable. |
 | `--cd <image>` | — | ✓ | Start with a CD-ROM image in the drive at SCSI ID 3. |
-| `--floppy <image>` | — | ✓ | Start with a floppy disk image in the drive. As on a real Macintosh, a floppy that is not a startup disk is ejected at power-on; insert it from the Machine menu once the Desktop is up. |
+| `--floppy <image>`, `--floppy2 <image>` | — | ✓ | Start with a floppy disk image in floppy drive 1 or 2. As on a real Macintosh, a floppy that is not a startup disk is ejected at power-on; insert it from the Machine menu once the Desktop is up. |
 | `--turbo` | — | with `--display` | Start unthrottled: as many instructions a second as the host manages, instead of the emulated 19.6 million. Guest clocks and timers run fast and sound is muted while it is on. **Machine > Turbo** (Control-Command-T) switches it at any time. |
 | `--snapshot <file.png>` | ✓ | ✓ | Save the screen as a PNG when the run ends (instruction limit, halt or STOP). Closing the window does not save one. |
 
@@ -70,7 +70,7 @@ fixed 512×342 screen may not work with them. See `EXPERIMENTAL_VIDEO.md`.
 
 Emulates a Quadra 700: MC68040 (untimed, about 19.6 million instructions per
 emulated second), 36 MiB RAM (32-bit addressing on at every launch), DAFB colour video, two VIAs, NCR 53C96 SCSI, EASC
-stereo sound, ADB, SCC, SONIC registers, a CD-ROM drive and a floppy drive (see below). In `--display`
+stereo sound, ADB, SCC, SONIC registers, a CD-ROM drive and two floppy drives (see below). In `--display`
 mode the CPU runs on its own thread, paced to real time. Mac OS 7.5.5 boots to
 the Finder, but compatibility is incomplete.
 
@@ -104,7 +104,7 @@ partition map with a 68000 driver; `Tools/prepare_scsi_disk.py` builds one.
 
 ## Quadra 700 drives and the Machine menu
 
-The Quadra window's title names what is in each drive (`HD`, `HD2`, `FD`, `CD`), and
+The Quadra window's title names what is in each drive (`HD`, `HD2`, `FD1`, `FD2`, `CD`), and
 lights at the left of the title bar show activity: green for reading, orange for
 writing, gray when idle. Instruction counts, speed and the program counter are not in
 the title: they are written every ten seconds, with media changes and the registers
@@ -113,9 +113,10 @@ Finder**). **View > Show Speed** puts the speed at the right of the title bar.
 
 | Machine menu | What it does |
 |---|---|
-| New Floppy Disk… | Creates a floppy image (1.4 MB or 800K) already formatted for Mac OS under the name you give, and inserts it. No initializing in Mac OS is needed. |
-| Insert Floppy Disk… (⌃⌘F), Recent Floppy Disks | Puts a floppy image in the drive: 400K, 800K, 720K or 1.4 MB of raw sectors, or a Disk Copy 4.2 file. Writable files are written in place and locked against other programs; read-only files appear locked to Mac OS. |
-| Eject Floppy Disk | Takes it out. Dragging the disk to the Trash in Mac OS does the same and is the safe way; the menu asks first if Mac OS still has the disk mounted. |
+| Floppy Drive 1, Floppy Drive 2 | One submenu for each floppy drive, with the four items below. |
+| ↳ New Disk… | Creates a floppy image (1.4 MB or 800K) already formatted for Mac OS under the name you give, and inserts it in that drive. No initializing in Mac OS is needed. |
+| ↳ Insert Disk… (⌃⌘F for drive 1, ⇧⌃⌘F for drive 2), Recent Disks | Puts a floppy image in the drive: 400K, 800K, 720K or 1.4 MB of raw sectors, or a Disk Copy 4.2 file. Writable files are written in place and locked against other programs; read-only files appear locked to Mac OS. |
+| ↳ Eject | Takes it out. Dragging the disk to the Trash in Mac OS does the same and is the safe way; the menu asks first if Mac OS still has the disk mounted. |
 | Insert CD-ROM Image… (⌃⌘D), Recent CD-ROM Images | Puts an image of a whole disc in the CD-ROM drive (SCSI ID 3). The image can hold HFS, HFS Plus or ISO 9660; Mac OS mounts what its own extensions read. System 7.5.5 reads HFS, and ISO 9660 with Foreign File Access, but not HFS Plus. |
 | Insert CD-ROM Disc | Lists the discs in optical drives connected to this Mac and reads the chosen one directly. Data discs only. |
 | Eject CD-ROM | Takes the disc or image out. |
@@ -130,8 +131,13 @@ How the drives work:
   the Apple CD-ROM extension drives it. A disc is one data track; audio is not played.
 - **Floppy** has no SWIM chip behind it. The ROM's `.Sony` driver is replaced in memory
   by a small driver (`Tools/FloppyDriver.c`) that reads and writes sectors through an
-  emulator port, so any system that uses the ROM driver sees an ordinary floppy drive,
-  and the ROM can start up from a floppy image. Formatting from Mac OS succeeds without
+  emulator port, so any system that uses the ROM driver sees ordinary floppy drives.
+  There are two, numbered 1 and 2 as Mac OS numbers the internal and external drive; a
+  real Quadra 700 has one and no connector for another. Both can hold a disk at once,
+  and files copy between them. One image cannot be in both drives.
+  At power-on the ROM reads the boot blocks of a floppy in either drive and ejects one
+  that is not a startup disk; it runs the boot blocks of one in drive 1 that is (starting
+  up from drive 2 is untested). Formatting from Mac OS succeeds without
   touching the image; low-level copy modes of Disk Copy are not supported.
 - Reading a physical disc has been tested against a disk image attached as a raw
   device, not against an optical drive.
