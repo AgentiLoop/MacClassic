@@ -50,6 +50,28 @@ public extension MediaMachine {
             cdromDrive?.eject()
         }
     }
+
+    /// Moves another machine's disks into this one, which has not started up: hard disks
+    /// to the same SCSI IDs, the disc in the CD-ROM drive, floppy disks to the same drives.
+    /// It is how a machine is rebuilt around another ROM. `other` must not run again, or
+    /// both would write the same images. A machine whose ROM gave it no floppy drives
+    /// cannot hold floppy disks: their images are closed.
+    mutating func takeMedia(from other: any MediaMachine) {
+        for id in 0..<7 {
+            guard var disk = other.hardDisk(id: id) else { continue }
+            disk.reset()
+            attachHardDisk(disk, id: id)
+        }
+        if var drive = other.cdromDrive {
+            drive.reset()
+            cdromDrive = drive
+        }
+        var drives = other.floppyDrives
+        for drive in drives.indices {
+            if hasFloppyDrive { drives[drive].reset() } else { drives[drive].eject() }
+        }
+        floppyDrives = drives
+    }
 }
 
 extension Quadra700: MediaMachine {

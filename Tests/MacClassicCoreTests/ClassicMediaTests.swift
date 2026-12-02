@@ -187,3 +187,33 @@ private func classicROM(sonySize size: Int) -> [UInt8] {
     var quadra = try Quadra700(rom: quadraROM)
     try exercise(&quadra)
 }
+
+@Test func machineRebuiltAroundAnotherROMTakesTheDisks() throws {
+    let floppy = try temporaryFile([UInt8](repeating: 1, count: 1024)), disc = try temporaryFile([UInt8](repeating: 2, count: 4096))
+    defer { try? FileManager.default.removeItem(at: floppy); try? FileManager.default.removeItem(at: disc) }
+    var withDrives = classicROM(sonySize: 0x2608), without = [UInt8](repeating: 0, count: MacintoshBus.romSize)
+    withDrives.replaceSubrange(0..<8, with: [0, 0, 0x20, 0, 0, 0x40, 0, 0x10])
+    without.replaceSubrange(0..<8, with: [0, 0, 0x20, 0, 0, 0x40, 0, 0x10])
+    var old = try MacintoshClassic(rom: withDrives)
+    old.apply(.attachHardDisk(try SCSIDisk(image: [UInt8](repeating: 0, count: 512)), id: 0))
+    old.apply(.attachHardDisk(try SCSIDisk(image: [UInt8](repeating: 0, count: 1024)), id: 1))
+    old.apply(.insertFloppy(try FloppyDisk(url: floppy), drive: 1))
+    old.apply(.insertCD(try MediaFile(url: disc)))
+    try old.bus.writeLong(FloppyPort.Command.accept.rawValue, at: 0xF3_802C)
+    #expect(old.floppyDrives[1].heldByGuest)
+
+    // Same drives in the new machine, and its driver has yet to see the floppy disk.
+    var new = try MacintoshClassic(rom: withDrives)
+    new.takeMedia(from: old)
+    #expect(new.hardDisks.map(\.blockCount) == [1, 2] && new.hardDisk(id: 1)?.blockCount == 2)
+    #expect(new.cdromDrive?.sectorCount == 2)
+    #expect(new.floppyDrives[1].disk != nil && new.floppyDrives[1].disk == old.floppyDrives[1].disk)
+    #expect(!new.floppyDrives[1].heldByGuest && new.floppyDrives[0].disk == nil)
+    #expect(try new.bus.readLong(at: 0xF3_8020) == 5) // present, arrived and not yet accepted
+
+    // A ROM without the floppy driver: the hard disks and the disc move, the floppy disk is taken out.
+    var bare = try MacintoshClassic(rom: without)
+    bare.takeMedia(from: new)
+    #expect(!bare.hasFloppyDrive && bare.floppyDrives.allSatisfy { $0.disk == nil })
+    #expect(bare.hardDisks.count == 2 && bare.cdromDrive?.sectorCount == 2)
+}
