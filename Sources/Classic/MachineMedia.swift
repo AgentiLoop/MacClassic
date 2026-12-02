@@ -1,11 +1,11 @@
 import AppKit
 import MacClassicCore
 
-/// The Quadra window's menus and what they do to the drives: the two floppy drives, CD-ROM
+/// The machine window's menus and what they do to the drives: the two floppy drives, CD-ROM
 /// images and discs, the two hard disks, restart. Floppy menu items carry their drive (0 or
 /// 1) in `tag`. Host shortcuts use Control-Command, because a
 /// plain Command key belongs to Mac OS in the window.
-extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
+extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
     func buildMenu() {
         let main = NSMenu()
         func add(_ title: String, _ items: [NSMenuItem]) {
@@ -47,7 +47,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
         }
         turboItem.keyEquivalentModifierMask = [.control, .command]
         turboItem.target = self
-        turboItem.state = emulator.isTurbo ? .on : .off
+        turboItem.state = engine.isTurbo ? .on : .off
         add("Machine", [
             floppyDrive(0),
             floppyDrive(1),
@@ -302,7 +302,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
                 return alert("This image is too large for a floppy disk",
                              "\(url.lastPathComponent) holds \(disk.blockCount / 2) K. Attach a hard disk image with Machine > Second Hard Disk, or a CD-ROM image with Machine > Insert CD-ROM Image.")
             }
-            emulator.perform { $0.bus.floppies[drive].insert(disk) }
+            engine.apply(.insertFloppy(disk, drive: drive))
             media.floppies[drive] = url
             floppySeen[drive] = false
             remember(url, in: "RecentFloppyDisks")
@@ -318,7 +318,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
         guard !drives.floppyHeld[drive] || confirm("Mac OS is using the floppy disk in drive \(drive + 1)",
                                             "Ejecting it here is like pulling the disk out of the drive: changes Mac OS has not written are lost. Drag the disk to the Trash in Mac OS instead.",
                                             button: "Eject Anyway") else { return }
-        emulator.perform { $0.bus.floppies[drive].eject() }
+        engine.apply(.ejectFloppy(drive: drive))
         if let floppy = media.floppies[drive] { log.write("Floppy disk ejected from drive \(drive + 1): \(floppy.path)") }
         media.floppies[drive] = nil
         updateTitle()
@@ -348,7 +348,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
                 return alert("This disc cannot be used",
                              "It has \(block)-byte sectors, not the 2048 of a data disc. Audio CDs are not supported.")
             }
-            emulator.perform { $0.bus.scsi.cdrom?.insert(disc) }
+            engine.apply(.insertCD(disc))
             media.cd = name
             cdSeen = false
             if disc.deviceBlockSize == nil { remember(url, in: "RecentCDImages") }
@@ -365,7 +365,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
     @objc func ejectCD() {
         guard !drives.cdHeld || confirm("Mac OS is using this disc",
                                         "Drag the disc to the Trash in Mac OS to eject it properly.", button: "Eject Anyway") else { return }
-        emulator.perform { $0.bus.scsi.cdrom?.eject() }
+        engine.apply(.ejectCD)
         if let cd = media.cd { log.write("CD-ROM ejected: \(cd)") }
         media.cd = nil
         updateTitle()
@@ -395,12 +395,7 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
                     return
                 }
             }
-            emulator.perform { machine in
-                // Closing the old image releases its lock; the guest is about to restart.
-                if let old = machine.bus.scsi.detach(id: id) { try? old.eject(force: true) }
-                if let disk { machine.bus.scsi.attach(disk, id: id) }
-                try? machine.reset()
-            }
+            engine.apply(.changeHardDisk(disk, id: id))
             if id == 0 {
                 media.boot = url
                 imageView.desktopTransfer = disk?.desktopTransfer
@@ -438,19 +433,19 @@ extension QuadraDisplay: NSMenuDelegate, NSMenuItemValidation {
                            "Mac OS has disks mounted. Special > Restart inside Mac OS is the safe way; restarting here is like the reset switch.",
                            button: "Restart") else { return }
         // Shut Down closed the hard disk images; a restart opens them again.
-        if stopped != nil, !emulator.isActive {
+        if stopped != nil, !engine.isActive {
             for (id, url) in [(0, media.boot), (1, media.second)] {
-                guard let url, emulator.machine.bus.scsi.targets[id]?.isEjected == true else { continue }
+                guard let url, engine.media.hardDisk(id: id)?.isEjected == true else { continue }
                 do {
                     let disk = try SCSIDisk(writableImageAt: url)
-                    emulator.perform { $0.bus.scsi.attach(disk, id: id) }
+                    engine.apply(.attachHardDisk(disk, id: id))
                     if id == 0 { imageView.desktopTransfer = disk.desktopTransfer }
                 } catch {
                     return alert("\(url.lastPathComponent) could not be opened again", "\(error)")
                 }
             }
         }
-        emulator.perform { try? $0.reset() }
+        engine.apply(.reset)
         log.write("Macintosh restarted from the Machine menu.")
         resumeIfStopped()
     }

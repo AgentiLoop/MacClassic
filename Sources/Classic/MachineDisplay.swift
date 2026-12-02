@@ -116,249 +116,13 @@ final class PixelView: MetalScreenView {
 
 }
 
-/// Runs a Quadra 700 on its own thread at the emulated rate, so that drawing, AppKit
-/// events and audio scheduling on the main thread neither slow the CPU nor wait behind it.
-/// The main thread only exchanges input, commands, frames, audio and status through `lock`.
-final class QuadraEmulator: @unchecked Sendable {
-    enum Input {
-        case key(UInt8, Bool), mouse(Int, Int, Bool), release
-        /// Work on the machine between instructions: media changes, attaching disks, reset.
-        case command(@Sendable (inout Quadra700) -> Void)
-    }
-
-    /// What the drives hold and how much they have moved, for the title and drive lights.
-    struct Drives: Equatable {
-        struct Activity: Equatable {
-            var present = false
-            var read = 0
-            var written = 0
-        }
-        var boot = Activity(), second = Activity(), cd = Activity()
-        /// One for each floppy drive.
-        var floppies = [Activity](repeating: Activity(), count: FloppyPort.driveCount)
-        var hasFloppyDrive = false
-        /// Mac OS has the floppy in that drive mounted, or the CD locked in.
-        var floppyHeld = [Bool](repeating: false, count: FloppyPort.driveCount), cdHeld = false
-        /// No writable hard disk is mounted or dirty, as far as its volume flags say.
-        var disksClean = true
-
-        init() {}
-        init(_ machine: Quadra700) {
-            func disk(_ id: Int) -> Activity {
-                guard let disk = machine.bus.scsi.targets[id] else { return Activity() }
-                return Activity(present: true, read: disk.bytesRead, written: disk.bytesWritten)
-            }
-            boot = disk(0)
-            second = disk(1)
-            floppies = machine.bus.floppies.map { Activity(present: $0.disk != nil, read: $0.sectorsRead, written: $0.sectorsWritten) }
-            hasFloppyDrive = machine.bus.hasFloppyDrive
-            floppyHeld = machine.bus.floppies.map(\.heldByGuest)
-            if let drive = machine.bus.scsi.cdrom {
-                cd = Activity(present: drive.media != nil, read: drive.bytesRead, written: 0)
-                cdHeld = drive.removalPrevented
-            }
-            disksClean = machine.bus.scsi.targets.compactMap { $0 }.allSatisfy { $0.canEject }
-        }
-    }
-
-    /// Mutated only by the emulation thread while it runs; `perform` is the way in.
-    private(set) var machine: Quadra700
-    private let limit: UInt64?
-    private let lock = NSLock()
-    private var running = true
-    /// The emulation thread exists and will drain `inputs`.
-    private var active = false
-    /// Run as fast as the host allows instead of at the emulated rate. Guest clocks and
-    /// timers then run fast too, and sound is dropped.
-    private var turbo: Bool
-    private let worker = DispatchGroup()
-    private var inputs: [Input] = []
-    private var audioChunks: [[Float]] = []
-    private var video: PackedFramebuffer?
-    private var status = (instructions: UInt64(0), pc: UInt32(0))
-    private var drives = Drives()
-    /// Set by the emulation thread when it stops; `machine` is then safe to read.
-    private var finishReason: String?
-    private(set) var recent: [UInt32] = []
-
-    init(machine: Quadra700, limit: UInt64?, turbo: Bool) {
-        self.machine = machine
-        self.limit = limit
-        self.turbo = turbo
-        drives = Drives(machine)
-    }
-
-    var isTurbo: Bool {
-        get { lock.withLock { turbo } }
-        set { lock.withLock { turbo = newValue } }
-    }
-
-    var isActive: Bool { lock.withLock { active } }
-
-    func start() {
-        lock.withLock { running = true; active = true; finishReason = nil }
-        worker.enter()
-        let thread = Thread { [self] in
-            defer { worker.leave() }
-            run()
-        }
-        thread.qualityOfService = .userInteractive
-        thread.name = "Quadra 700 emulation"
-        thread.start()
-    }
-
-    func stopAndWait() -> Bool {
-        lock.withLock { running = false }
-        return worker.wait(timeout: .now() + 5) == .success
-    }
-    func send(_ input: Input) { lock.withLock { inputs.append(input) } }
-
-    /// Runs `body` on the machine: between instructions on the emulation thread, or at
-    /// once when the machine has stopped.
-    func perform(_ body: @escaping @Sendable (inout Quadra700) -> Void) {
-        lock.lock()
-        if active {
-            inputs.append(.command(body))
-            lock.unlock()
-        } else {
-            lock.unlock()
-            body(&machine)
-            let now = Drives(machine)
-            lock.withLock { drives = now }
-        }
-    }
-
-    /// Everything produced since the last call; `reason` is non-nil once execution stopped.
-    func collect() -> (audio: [[Float]], video: PackedFramebuffer?, instructions: UInt64, pc: UInt32, drives: Drives, reason: String?) {
-        lock.withLock {
-            defer { audioChunks.removeAll(keepingCapacity: true); video = nil }
-            return (audioChunks, video, status.instructions, status.pc, drives, finishReason)
-        }
-    }
-
-    private func apply(_ pending: [Input]) -> Bool {
-        var commanded = false
-        for input in pending {
-            switch input {
-            case .key(let code, let down): machine.bus.adb.key(code, down: down)
-            case .mouse(let dx, let dy, let down): machine.bus.adb.mouse(dx: dx, dy: dy, down: down)
-            case .release: machine.bus.adb.releaseInput()
-            case .command(let body):
-                body(&machine)
-                commanded = true
-            }
-        }
-        return commanded
-    }
-
-    private func run() {
-        let rate = Double(Quadra700.instructionsPerSecond)
-        var clockOrigin = ProcessInfo.processInfo.systemUptime
-        var instructionOrigin = machine.executedInstructions
-        var reason = "stopped"
-        var wasTurbo = false
-        var lastTurboFrame = 0.0
-        do {
-            while true {
-                let state: (inputs: [Input], turbo: Bool)? = lock.withLock {
-                    guard running else { return nil }
-                    defer { inputs.removeAll(keepingCapacity: true) }
-                    return (inputs, turbo)
-                }
-                guard let state else { break }
-                if apply(state.inputs) {
-                    // A reset may have moved the instruction count back.
-                    let now = Drives(machine)
-                    lock.withLock { drives = now }
-                    instructionOrigin = machine.executedInstructions
-                    clockOrigin = ProcessInfo.processInfo.systemUptime
-                }
-                let now = ProcessInfo.processInfo.systemUptime
-                if state.turbo || wasTurbo {
-                    // Unpaced: restart the pacing clock here, for when turbo ends.
-                    instructionOrigin = machine.executedInstructions
-                    clockOrigin = now
-                    wasTurbo = state.turbo
-                }
-                var target = instructionOrigin + UInt64(max(0, now - clockOrigin) * rate)
-                // Do not accumulate unbounded catch-up work after a host pause or debugger stop.
-                if target > machine.executedInstructions + 600_000 {
-                    target = machine.executedInstructions + 600_000
-                    instructionOrigin = target
-                    clockOrigin = now
-                }
-                if let limit, machine.executedInstructions >= limit { reason = "instruction limit reached"; break }
-                // Run whole slices only. Once caught up, sleep until the next slice is due
-                // instead of executing the handful of instructions that have just become due.
-                let untilAudio = Quadra700.instructionsPerFrame - machine.executedInstructions % Quadra700.instructionsPerFrame
-                let count = min(20_000, untilAudio, (limit ?? .max) - machine.executedInstructions)
-                if !state.turbo && machine.executedInstructions + count > target {
-                    Thread.sleep(forTimeInterval: min(0.002, Double(machine.executedInstructions + count - target) / rate))
-                    continue
-                }
-                recent.append(machine.cpu.programCounter)
-                if recent.count > 24 { recent.removeFirst() }
-                try machine.run(instructions: Int(count))
-                if machine.cpu.isStopped && machine.cpu.statusRegister & 0x0700 == 0x0700 {
-                    let disks = machine.bus.scsi.targets.compactMap { $0 }
-                    if disks.allSatisfy({ $0.canEject }) {
-                        for disk in disks { try disk.eject() }
-                        reason = "CPU stopped; disk images closed"
-                    } else {
-                        reason = "CPU stopped; disk unmount not verified"
-                    }
-                    break
-                }
-                let frameEnd = machine.executedInstructions % Quadra700.instructionsPerFrame == 0
-                var audio = frameEnd ? machine.bus.easc.drainSpeakerAudio() : []
-                // Capture pixels, palette and mode together at the guest frame boundary.
-                // Copy only the scanout range, never retain the machine's entire COW VRAM.
-                // In turbo, guest frames outnumber host frames: show one per 1/60 s and
-                // drop the sound, which would arrive faster than it can be played.
-                var capture = frameEnd
-                if state.turbo && frameEnd {
-                    audio = []
-                    capture = now - lastTurboFrame >= 1.0 / 60
-                    if capture { lastTurboFrame = now }
-                }
-                let frame = capture ? PackedFramebuffer(machine.bus.video) : nil
-                let driveStatus = frameEnd ? Drives(machine) : nil
-                lock.withLock {
-                    // Bounded if the main thread stalls; ClassicAudio drops excess anyway.
-                    if !audio.isEmpty && audioChunks.count < 16 { audioChunks.append(audio) }
-                    if let frame { video = frame }
-                    if let driveStatus { drives = driveStatus }
-                    status = (machine.executedInstructions, machine.cpu.programCounter)
-                }
-            }
-        } catch {
-            reason = "halted: \(error)"
-        }
-        let audio = machine.bus.easc.drainSpeakerAudio()
-        // Commands that arrived while stopping still take effect.
-        let leftover: [Input] = lock.withLock {
-            active = false
-            defer { inputs.removeAll() }
-            return inputs
-        }
-        _ = apply(leftover)
-        let driveStatus = Drives(machine)
-        lock.withLock {
-            if !audio.isEmpty { audioChunks.append(audio) }
-            video = PackedFramebuffer(machine.bus.video)
-            status = (machine.executedInstructions, machine.cpu.programCounter)
-            drives = driveStatus
-            finishReason = reason
-        }
-    }
-}
-
-/// Live Quadra 700 window. Emulation runs on `QuadraEmulator`'s thread; this class presents
-/// its frames and audio, names the disks in the title bar and shows drive activity lights
-/// beside it, as the MacMiga and C64 emulators do. Instruction counts, speed and the
-/// program counter go to `StatusLog`, not the title. Menus and media are in QuadraMedia.swift.
+/// The live window of either machine. Emulation runs on a `MachineEmulator`'s thread; this
+/// class presents its frames and audio, names the disks in the title bar and shows drive
+/// activity lights beside it, as the MacMiga and C64 emulators do. Instruction counts,
+/// speed and the program counter go to `StatusLog`, not the title. Menus and media are in
+/// MachineMedia.swift.
 @MainActor
-final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// What is in each drive, by the name shown to the user.
     struct Media {
         var boot: URL?
@@ -368,23 +132,25 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var cd: String?
     }
 
-    let emulator: QuadraEmulator
+    let engine: any MachineEngine
     private let snapshot: String?
     private var timer: Timer?
-    private let audio = ClassicAudio(sampleRate: Double(EASC.sampleRate), channels: 2)
+    private let audio: ClassicAudio
     let imageView = PixelView()
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-    let log = StatusLog()
+    let log: StatusLog
     var media: Media
-    var drives = QuadraEmulator.Drives()
+    var drives = DriveStatus()
     /// The emulator's status has shown the disk that the host put in; until then a
     /// status without it is only out of date, not an eject by Mac OS.
     var floppySeen = [Bool](repeating: true, count: FloppyPort.driveCount), cdSeen = true
     /// Why execution ended; nil while the machine runs.
     private(set) var stopped: String?
     private var checkingQuit = false
+    /// The session's end is in the log: closing the window and quitting both pass through here.
+    private var ended = false
     let turboItem = NSMenuItem(title: "Turbo", action: #selector(toggleTurbo), keyEquivalent: "t")
     let speedItem = NSMenuItem(title: "Show Speed", action: #selector(toggleSpeed), keyEquivalent: "")
     let discMenu = NSMenu(title: "Insert CD-ROM Disc")
@@ -433,8 +199,11 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return label
     }()
 
-    init(machine: Quadra700, limit: Int, snapshot: String?, turbo: Bool = false, media: Media = Media()) {
-        emulator = QuadraEmulator(machine: machine, limit: limit == 0 ? nil : UInt64(limit), turbo: turbo)
+    /// `limit` is an instruction count, or zero to run until the user quits.
+    init<Machine: EmulatedMachine>(machine: Machine, limit: Int, snapshot: String?, turbo: Bool = false, media: Media = Media()) {
+        engine = MachineEmulator(machine: machine, limit: limit == 0 ? nil : UInt64(limit), turbo: turbo)
+        audio = ClassicAudio(sampleRate: Machine.audioSampleRate, channels: UInt32(Machine.audioChannels))
+        log = StatusLog(name: Machine.displayName.replacingOccurrences(of: " ", with: ""))
         self.snapshot = snapshot
         self.media = media
         super.init()
@@ -445,31 +214,31 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         app.delegate = self
         app.setActivationPolicy(.regular)
         buildMenu()
-        let emulator = emulator
-        imageView.desktopTransfer = emulator.machine.bus.scsi.targets[0]?.desktopTransfer
-        imageView.onKey = { code, down in emulator.send(.key(code, down)) }
-        imageView.onMouse = { dx, dy, down in emulator.send(.mouse(dx, dy, down)) }
-        imageView.onRelease = { emulator.send(.release) }
+        let engine = engine
+        imageView.desktopTransfer = engine.media.hardDisk(id: 0)?.desktopTransfer
+        imageView.onKey = { code, down in engine.send(.key(code, down)) }
+        imageView.onMouse = { dx, dy, down in engine.send(.mouse(dx, dy, down)) }
+        imageView.onRelease = { engine.send(.release) }
         imageView.onCaptureChange = { [weak self] in self?.updateTitle() }
         window.contentView = imageView
         imageView.setAccessibilityElement(true)
         imageView.setAccessibilityRole(.image)
-        imageView.setAccessibilityLabel("Quadra display — click to capture mouse; Escape releases")
+        imageView.setAccessibilityLabel("\(engine.machineName) display — click to capture mouse; Escape releases")
         window.acceptsMouseMovedEvents = true
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         addTitlebarAccessories()
-        drives = emulator.collect().drives
+        drives = engine.collect().drives
         updateTitle()
         updateLights()
         window.center()
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(imageView)
         app.activate(ignoringOtherApps: true)
-        log.write("Session started. Startup disk: \(media.boot?.path ?? "none")\(emulator.isTurbo ? "; turbo" : "")")
+        log.write("Session started. Startup disk: \(media.boot?.path ?? "none")\(engine.isTurbo ? "; turbo" : "")")
         do { try audio.start() } catch { log.write("Audio unavailable: \(error)") }
-        emulator.start()
+        engine.start()
         // Collects audio a frame at a time (16.7 ms) and presents at most 60 frames a second.
         timer = Timer(timeInterval: 1.0 / 120, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         RunLoop.main.add(timer!, forMode: .common)
@@ -495,14 +264,14 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Names the disks in the drives, like the other emulators' windows; no counters.
     func updateTitle() {
-        var parts = ["Quadra 700"]
+        var parts = [engine.machineName]
         if let boot = media.boot { parts.append("HD: " + boot.lastPathComponent) }
         if let second = media.second { parts.append("HD2: " + second.lastPathComponent) }
         if drives.hasFloppyDrive {
             for (drive, floppy) in media.floppies.enumerated() { parts.append("FD\(drive + 1): " + (floppy?.lastPathComponent ?? "empty")) }
         }
         parts.append("CD: " + (media.cd ?? "empty"))
-        if emulator.isTurbo { parts.append("Turbo") }
+        if engine.isTurbo { parts.append("Turbo") }
         if let stopped { parts.append(Self.summary(of: stopped)) }
         if imageView.isCaptured { parts.append("Esc releases the mouse") }
         window.title = parts.joined(separator: "   ")
@@ -558,7 +327,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func tick() {
         guard !checkingQuit else { return }
-        let output = emulator.collect()
+        let output = engine.collect()
         imageView.collectTransferStatus()
         for chunk in output.audio { audio.enqueue(chunk) }
         if let video = output.video { refresh(video) }
@@ -579,7 +348,7 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if now >= nextLogLine {
             nextLogLine = now + 10
             log.write(String(format: "running  %lluM instructions  %.1f MIPS  PC $%@%@", output.instructions / 1_000_000, speed,
-                             hex(output.pc), emulator.isTurbo ? "  turbo" : ""))
+                             hex(output.pc), engine.isTurbo ? "  turbo" : ""))
         }
     }
 
@@ -605,27 +374,26 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let size = NSSize(width: frame.width, height: frame.height)
         if frame.width > 0 && frame.height > 0 && window.contentAspectRatio != size {
             window.contentAspectRatio = size
-            window.setContentSize(size)
+            window.contentMinSize = size
+            // The compact Macintosh screen opens at twice its size.
+            let scale: CGFloat = frame.width < 640 ? 2 : 1
+            window.setContentSize(NSSize(width: size.width * scale, height: size.height * scale))
+            window.center()
         }
         imageView.present(frame)
     }
 
-    /// Called once the emulation thread has stopped, so `emulator.machine` is no longer mutated.
+    /// Called once the emulation thread has stopped, so the machine is no longer mutated.
     private func finish(_ reason: String) {
         imageView.releaseInput()
         stopped = reason
         audio.finish()
-        let machine = emulator.machine
-        let lines = ["Quadra 700 \(reason)",
-                     "PC=\(hex(machine.cpu.programCounter)) SR=\(hex(UInt32(machine.cpu.statusRegister))) instructions=\(machine.executedInstructions)",
-                     "D: " + (0..<8).map { hex(machine.cpu[data: $0]) }.joined(separator: " "),
-                     "A: " + (0..<8).map { hex(machine.cpu[address: $0]) }.joined(separator: " "),
-                     "Recent PCs: \(emulator.recent.map(hex).joined(separator: " "))"]
-        for line in lines {
+        let report = engine.stopReport
+        for line in ["\(engine.machineName) \(reason)"] + report {
             print(line)
             log.write(line)
         }
-        if let snapshot { try? saveQuadraScreen(machine.bus.video, to: snapshot) }
+        if let snapshot { try? engine.saveScreen(to: snapshot) }
         fflush(stdout)
         speedLabel.stringValue = ""
         updateTitle()
@@ -633,8 +401,8 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // The title no longer carries the reason, so say it.
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "The Quadra 700 halted"
-        alert.informativeText = "\(reason.dropFirst("halted: ".count))\n\nPC $\(hex(machine.cpu.programCounter)) after \(machine.executedInstructions) instructions. The registers are in the log. Disk images stay open until you quit or restart the Macintosh."
+        alert.messageText = "The \(engine.machineName) halted"
+        alert.informativeText = "\(reason.dropFirst("halted: ".count))\n\n\(report.first ?? ""). The registers are in the log. Disk images stay open until you quit or restart the Macintosh."
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Show Log")
         alert.beginSheetModal(for: window) { [weak self] response in
@@ -642,19 +410,19 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// Runs the machine again after a halt or shutdown; `emulator.perform` has reset it.
+    /// Runs the machine again after a halt or shutdown, once it has been reset.
     func resumeIfStopped() {
-        guard stopped != nil, !emulator.isActive else { return }
+        guard stopped != nil, !engine.isActive else { return }
         stopped = nil
         lastStatus = (0, 0)
-        emulator.start()
+        engine.start()
         updateTitle()
     }
 
     @objc func toggleTurbo() {
-        emulator.isTurbo.toggle()
-        turboItem.state = emulator.isTurbo ? .on : .off
-        log.write("Turbo \(emulator.isTurbo ? "on" : "off")")
+        engine.isTurbo.toggle()
+        turboItem.state = engine.isTurbo ? .on : .off
+        log.write("Turbo \(engine.isTurbo ? "on" : "off")")
         updateTitle()
     }
 
@@ -675,17 +443,17 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         checkingQuit = true
         defer { checkingQuit = false }
         imageView.releaseInput()
-        let wasRunning = emulator.isActive
-        guard emulator.stopAndWait() else {
+        let wasRunning = engine.isActive
+        guard engine.stopAndWait() else {
             let alert = NSAlert()
             alert.messageText = "Waiting for disk I/O to finish"
             alert.informativeText = "The emulator has not stopped yet. The image remains open; try quitting again once I/O completes."
             alert.runModal()
             return false
         }
-        let machine = emulator.machine
-        let disks = machine.bus.scsi.targets.compactMap { $0 }
-        let floppyMounted = machine.bus.floppies.contains { $0.heldByGuest && $0.disk?.locked == false }
+        let machine = engine.media
+        let disks = machine.hardDisks
+        let floppyMounted = machine.floppyDrives.contains { $0.heldByGuest && $0.disk?.locked == false }
         var force = false
         if !disks.allSatisfy({ $0.canEject }) || floppyMounted {
             let alert = NSAlert()
@@ -694,21 +462,19 @@ final class QuadraDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
             alert.addButton(withTitle: "Return to Mac")
             alert.addButton(withTitle: "Quit Anyway (Unsafe)")
             guard alert.runModal() == .alertSecondButtonReturn else {
-                if wasRunning { emulator.start() }
+                if wasRunning { engine.start() }
                 return false
             }
             force = true
         }
         do {
             for disk in disks { try disk.eject(force: force) }
-            // The machine is stopped, so this runs here: closes the floppy and CD images.
-            emulator.perform { machine in
-                for drive in machine.bus.floppies.indices { machine.bus.floppies[drive].eject() }
-                machine.bus.scsi.cdrom?.eject()
-            }
+            // The machine is stopped, so this takes effect at once.
+            engine.apply(.closeRemovableMedia)
             timer?.invalidate()
             timer = nil
-            log.write("Session ended\(force ? " without a guest shutdown" : "").")
+            if !ended { log.write("Session ended\(force ? " without a guest shutdown" : "").") }
+            ended = true
             return true
         } catch {
             // Do not resume after a partially successful multi-disk close.

@@ -99,13 +99,13 @@ while index < arguments.count {
     index += 1
 }
 guard (1...2).contains(positional.count) else {
-    print("Usage: Classic <ROM path> [instruction limit: default unlimited for Quadra --display, otherwise 100000; 0 = unlimited Quadra] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] (Quadra) [--turbo (Quadra --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]")
+    print("Usage: Classic <ROM path> [instruction limit: default unlimited with --display, otherwise 100000; 0 = unlimited] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] [--turbo (with --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]")
     exit(2)
 }
-let defaultLimit = machineName == "quadra700" && display ? "0" : "100000"
+let defaultLimit = display ? "0" : "100000"
 guard let limit = Int(positional.count == 2 ? positional[1] : defaultLimit),
-      limit > 0 || (limit == 0 && machineName == "quadra700") else {
-    print("Instruction limit must be positive, or 0 for unlimited Quadra execution.")
+      limit > 0 || (limit == 0 && (machineName == "quadra700" || display)) else {
+    print("Instruction limit must be positive, or 0 to run without one (in a window, or the Quadra headless).")
     exit(2)
 }
 
@@ -114,14 +114,43 @@ if maximumColors != nil && (machineName != "quadra700" || resolution != "1024x76
     exit(2)
 }
 
-if (floppyPaths.contains { $0 != nil } || cdPath != nil || secondDiskPath != nil) && machineName != "quadra700" {
-    print("--floppy, --floppy2, --cd and --second-disk require --machine quadra700.")
+if turbo && !display {
+    print("--turbo requires --display.")
     exit(2)
 }
 
-if turbo && (machineName != "quadra700" || !display) {
-    print("--turbo requires --machine quadra700 --display.")
-    exit(2)
+/// Puts the second hard disk, CD-ROM and floppy images named on the command line into
+/// `machine` and returns what the window's title should name.
+@MainActor func attachMedia<Machine: MediaMachine>(to machine: inout Machine) throws -> MachineDisplay.Media {
+    var media = MachineDisplay.Media(boot: diskPath.map { URL(fileURLWithPath: $0) })
+    if let secondDiskPath {
+        // Written in place when the file allows it, like a disk attached from the menu.
+        let url = URL(fileURLWithPath: secondDiskPath)
+        let disk = FileManager.default.isWritableFile(atPath: secondDiskPath) ? try SCSIDisk(writableImageAt: url)
+            : try SCSIDisk(image: Array(try Data(contentsOf: url)))
+        machine.attachHardDisk(disk, id: 1)
+        media.second = url
+        print("Attached \(disk.writable ? "WRITABLE" : "read-only") SCSI ID 1: \(secondDiskPath)")
+    }
+    if let cdPath {
+        let url = URL(fileURLWithPath: cdPath)
+        machine.apply(.insertCD(try MediaFile(url: url)))
+        media.cd = url.lastPathComponent
+        print("CD-ROM (SCSI ID \(NCR53C96.cdromID)): \(cdPath)")
+    }
+    for (drive, path) in floppyPaths.enumerated() {
+        guard let path else { continue }
+        guard machine.hasFloppyDrive else {
+            print("This ROM has no .Sony driver to replace, so there are no floppy drives.")
+            exit(2)
+        }
+        let url = URL(fileURLWithPath: path)
+        let disk = try FloppyDisk(url: url)
+        machine.apply(.insertFloppy(disk, drive: drive))
+        media.floppies[drive] = url
+        print("Floppy drive \(drive + 1)\(disk.locked ? " (locked)" : ""): \(path)")
+    }
+    return media
 }
 
 if machineName == "quadra700" {
@@ -144,39 +173,12 @@ if machineName == "quadra700" {
             machine.bus.scsi.attach(disk, id: 0)
             print("Attached \(writableDisk ? "WRITABLE" : "read-only") SCSI ID 0 on the 53C96: \(diskPath)")
         }
-        var media = QuadraDisplay.Media(boot: diskPath.map { URL(fileURLWithPath: $0) })
-        if let secondDiskPath {
-            // Written in place when the file allows it, like a disk attached from the menu.
-            let url = URL(fileURLWithPath: secondDiskPath)
-            let disk = FileManager.default.isWritableFile(atPath: secondDiskPath) ? try SCSIDisk(writableImageAt: url)
-                : try SCSIDisk(image: Array(try Data(contentsOf: url)))
-            machine.bus.scsi.attach(disk, id: 1)
-            media.second = url
-            print("Attached \(disk.writable ? "WRITABLE" : "read-only") SCSI ID 1: \(secondDiskPath)")
-        }
-        if let cdPath {
-            let url = URL(fileURLWithPath: cdPath)
-            machine.bus.scsi.cdrom?.insert(try MediaFile(url: url))
-            media.cd = url.lastPathComponent
-            print("CD-ROM (SCSI ID \(NCR53C96.cdromID)): \(cdPath)")
-        }
-        for (drive, path) in floppyPaths.enumerated() {
-            guard let path else { continue }
-            guard machine.bus.hasFloppyDrive else {
-                print("This ROM has no .Sony driver to replace, so there are no floppy drives.")
-                exit(2)
-            }
-            let url = URL(fileURLWithPath: path)
-            let disk = try FloppyDisk(url: url)
-            machine.bus.floppies[drive].insert(disk)
-            media.floppies[drive] = url
-            print("Floppy drive \(drive + 1)\(disk.locked ? " (locked)" : ""): \(path)")
-        }
+        let media = try attachMedia(to: &machine)
         print("Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes.")
         print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
         if display {
             MainActor.assumeIsolated {
-                QuadraDisplay(machine: machine, limit: limit, snapshot: snapshot, turbo: turbo, media: media).run()
+                MachineDisplay(machine: machine, limit: limit, snapshot: snapshot, turbo: turbo, media: media).run()
             }
             exit(0)
         }
@@ -257,9 +259,12 @@ do {
             print("Attached read-only SCSI ID 0: \(diskPath) (\(image.count) bytes)")
         }
     }
+    let media = try attachMedia(to: &machine)
     print("Reset PC=\(hex(machine.cpu.programCounter)) SSP=\(hex(machine.cpu.supervisorStackPointer)) ROM=\(rom.count) bytes")
     if display {
-        ClassicDisplay(machine: machine, limit: limit, snapshot: snapshot).run()
+        MainActor.assumeIsolated {
+            MachineDisplay(machine: machine, limit: limit, snapshot: snapshot, turbo: turbo, media: media).run()
+        }
         exit(0)
     }
     var recentPCs: [UInt32] = []
@@ -277,10 +282,10 @@ do {
         print("Execution halted: \(error)")
         print("Recent PCs: \(recentPCs.map(hex).joined(separator: " "))")
         report(machine)
-        if let snapshot { try saveScreen(machine.bus, to: snapshot) }
+        if let snapshot { try saveClassicScreen(machine.bus, to: snapshot) }
         exit(1)
     }
-    if let snapshot { try saveScreen(machine.bus, to: snapshot) }
+    if let snapshot { try saveClassicScreen(machine.bus, to: snapshot) }
 } catch {
     print("Unable to load machine or save framebuffer: \(error)")
     exit(2)
