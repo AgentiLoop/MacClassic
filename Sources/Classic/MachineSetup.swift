@@ -109,7 +109,7 @@ struct MachineSetup {
         let checksum = stride(from: 4, to: checkedSize, by: 2).reduce(UInt32(0)) {
             $0 &+ (UInt32(bytes[$1]) << 8 | UInt32(bytes[$1 + 1]))
         }
-        guard checksum == stored else { throw SetupError.invalidChecksum(rom) }
+        guard stored != 0, stored != UInt32.max, checksum == stored else { throw SetupError.invalidChecksum(rom) }
         return bytes
     }
 
