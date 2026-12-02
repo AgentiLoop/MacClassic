@@ -171,7 +171,7 @@ private func scsiROM() -> [UInt8] {
     #expect(!bus.scsi.interruptRequested)
     #expect(bus.overlayEnabled)
     bus.resetDevices()
-    #expect(bus.scsi == NCR53C80())
+    #expect(bus.scsi == idleController)
     #expect(!bus.scsiInterruptEnabled)
 }
 
@@ -212,6 +212,14 @@ private func scsiROM() -> [UInt8] {
     try machine.step()
     #expect(machine.cpu[data: 7] == 2)
     try machine.reset()
-    #expect(machine.bus.scsi == NCR53C80())
+    #expect(machine.bus.scsi == idleController)
     #expect(!machine.bus.scsiInterruptEnabled)
+}
+
+/// The controller as a reset leaves it on the Classic's bus: nothing in progress, and the
+/// CD-ROM drive, which a reset does not remove, empty.
+private var idleController: NCR53C80 {
+    var scsi = NCR53C80()
+    scsi.cdrom = SCSICDROM()
+    return scsi
 }
