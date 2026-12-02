@@ -1,7 +1,8 @@
 import Foundation
 
-/// NCR 53C80 initiator with one SCSI target at ID 0.
-/// Handshakes are synchronous; arbitration assumes no competing initiator.
+/// NCR 53C80 initiator. Each SCSI ID below the initiator's 7 may hold one `SCSIDisk`, and
+/// `cdromID` the CD-ROM drive. Handshakes are synchronous; arbitration assumes no
+/// competing initiator.
 public struct NCR53C80: Equatable, Sendable {
     public enum Register: Int, Sendable {
         case data = 0, initiatorCommand, mode, targetCommand
@@ -18,7 +19,15 @@ public struct NCR53C80: Equatable, Sendable {
     public private(set) var targetCommand: UInt8 = 0
     public private(set) var selectEnable: UInt8 = 0
     public private(set) var interruptRequested = false
-    public private(set) var disk: SCSIDisk?
+    public private(set) var targets: [SCSIDisk?] = Array(repeating: nil, count: 8)
+    /// Apple's CD-ROM drives sat at ID 3.
+    public static let cdromID = 3
+    /// The CD-ROM drive, present whether or not it holds a disc; nil for no drive.
+    public var cdrom: SCSICDROM?
+    /// The startup disk, at ID 0.
+    public var disk: SCSIDisk? { targets[0] }
+    /// The ID that answered the current selection.
+    private var selectedID = 0
     private var busyError = false
     private var arbitrating = false
     private var selected = false
@@ -36,20 +45,35 @@ public struct NCR53C80: Equatable, Sendable {
 
     private var dataOutCount = 0
     public mutating func attachDisk(_ image: [UInt8], writable: Bool = false) throws {
-        disk = try SCSIDisk(image: image, writable: writable)
+        targets[0] = try SCSIDisk(image: image, writable: writable)
         reset()
     }
 
     public mutating func attachWritableDisk(at url: URL) throws {
-        disk = try SCSIDisk(writableImageAt: url)
+        targets[0] = try SCSIDisk(writableImageAt: url)
         reset()
     }
 
+    /// Puts a disk at `id` (0 to 6, not the CD-ROM drive's while there is one).
+    public mutating func attach(_ disk: SCSIDisk, id: Int) {
+        targets[id] = disk
+    }
+
+    /// Removes and returns the disk at `id`. The guest must not be using it.
+    @discardableResult
+    public mutating func detach(id: Int) -> SCSIDisk? {
+        defer { targets[id] = nil }
+        return targets[id]
+    }
+
+    private func hasTarget(_ id: Int) -> Bool { targets[id] != nil || (id == Self.cdromID && cdrom != nil) }
+
     public mutating func reset() {
-        let attached = disk
+        let attached = (targets, cdrom)
         self = Self()
-        disk = attached
-        disk?.reset()
+        (targets, cdrom) = attached
+        for index in targets.indices { targets[index]?.reset() }
+        cdrom?.reset()
     }
 
     private var phaseMatches: Bool { targetCommand & 7 == phase }
@@ -109,9 +133,11 @@ public struct NCR53C80: Equatable, Sendable {
             }
             initiatorCommand = value & 0x9F
             // Selection completes after the initiator releases BSY with SEL asserted.
-            if !selected && value & 0x0C == 4 && outputData & 1 != 0
-                && outputData.nonzeroBitCount == 2 && disk != nil {
+            // The data bus carries the initiator's ID bit and the target's, the lower one.
+            if !selected && value & 0x0C == 4 && outputData.nonzeroBitCount == 2
+                && hasTarget(outputData.trailingZeroBitCount) {
                 selected = true
+                selectedID = outputData.trailingZeroBitCount
                 phase = 0
                 request = false
                 command = []
@@ -183,7 +209,7 @@ public struct NCR53C80: Equatable, Sendable {
         case 2:
             command.append(byte)
             if command.count == SCSIDisk.commandLength(command[0]) {
-                let result = disk!.execute(command)
+                let result = targets[selectedID] != nil ? targets[selectedID]!.execute(command) : cdrom!.execute(command)
                 response = result.data
                 status = result.status
                 position = 0
@@ -194,7 +220,8 @@ public struct NCR53C80: Equatable, Sendable {
             response.append(byte)
             if response.count == dataOutCount {
                 request = false
-                status = try disk!.completeWrite(response).status
+                status = targets[selectedID] != nil ? try targets[selectedID]!.completeWrite(response).status
+                    : cdrom!.completeWrite(response).status
                 response = []
                 setPhase(3)
             } else { request = true }
