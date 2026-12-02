@@ -327,6 +327,20 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
 
     // MARK: New disks
 
+    /// Include read-only CD images: creating a new image replaces their host file too.
+    func newDiskWouldReplaceMountedImage(at url: URL) -> Bool {
+        let cd = drives.cdImagePath.map { URL(fileURLWithPath: $0) }
+        let inUse = ([media.boot, media.second, cd] + media.floppies).compactMap { $0 }
+        let destination = url.resolvingSymlinksInPath().standardizedFileURL
+        let identity = try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        return inUse.contains { mounted in
+            if mounted.resolvingSymlinksInPath().standardizedFileURL == destination { return true }
+            guard let identity = identity as? NSObject,
+                  let other = try? mounted.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier else { return false }
+            return identity.isEqual(other)
+        }
+    }
+
     /// Asks where to save a new image, what Mac OS should call the volume and how big it
     /// is. The panel starts beside the startup disk's image with a name that is free, so
     /// that Save alone gives a usable disk. Nil when cancelled or refused.
@@ -370,8 +384,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
                 return nil
             }
         }
-        let inUse = ([media.boot, media.second] + media.floppies).compactMap { $0?.standardizedFileURL.path }
-        guard !inUse.contains(url.standardizedFileURL.path) else {
+        guard !newDiskWouldReplaceMountedImage(at: url) else {
             alert("\(url.lastPathComponent) is in a drive", "A new disk cannot replace an image the Macintosh is using.")
             return nil
         }
