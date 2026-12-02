@@ -332,11 +332,12 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         let cd = drives.cdImagePath.map { URL(fileURLWithPath: $0) }
         let inUse = ([media.boot, media.second, cd] + media.floppies).compactMap { $0 }
         let destination = url.resolvingSymlinksInPath().standardizedFileURL
-        let identity = try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        let identity = try? destination.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         return inUse.contains { mounted in
-            if mounted.resolvingSymlinksInPath().standardizedFileURL == destination { return true }
+            let resolved = mounted.resolvingSymlinksInPath().standardizedFileURL
+            if resolved == destination { return true }
             guard let identity = identity as? NSObject,
-                  let other = try? mounted.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier else { return false }
+                  let other = try? resolved.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier else { return false }
             return identity.isEqual(other)
         }
     }
