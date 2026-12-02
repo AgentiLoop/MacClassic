@@ -33,8 +33,9 @@ in [COMMAND_LINE.md](COMMAND_LINE.md).** In short:
 
 - `--machine classic|quadra700`: Macintosh Classic or experimental Quadra 700. Without
   it the ROM file's size decides.
-- The ROM path is optional once a window has run: each machine remembers its ROM, and
-  with no arguments at all a window opens with the machine used last.
+- The ROM path and the startup disk are optional once a window has run: each machine
+  remembers its ROM and its startup disk, and with no arguments at all a window opens
+  with the machine used last.
 - `--display`: open a window; otherwise run headless.
 - `--disk path` / `--writable-disk path`: attach a read-only or read/write SCSI disk.
 - `--resolution`: Classic `512x342|800x600|1024x768`, Quadra `640x480|1024x768`.

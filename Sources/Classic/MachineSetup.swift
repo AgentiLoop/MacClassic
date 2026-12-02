@@ -35,6 +35,37 @@ enum MachineModel: String, CaseIterable {
         recent.insert(rom.path, at: 0)
         defaults.set(Array(recent.prefix(8)), forKey: "RecentROMs")
     }
+
+    /// The startup hard disk this machine last had in a window, if the file is still there.
+    var rememberedStartupDisk: StartupDisk? {
+        guard let path = UserDefaults.standard.string(forKey: "StartupDisk.\(rawValue)"),
+              FileManager.default.fileExists(atPath: path) else { return nil }
+        return StartupDisk(url: URL(fileURLWithPath: path), writable: UserDefaults.standard.bool(forKey: "StartupDiskWritable.\(rawValue)"))
+    }
+
+    /// Makes `disk` what a window of this machine starts up from when it is given no other.
+    func remember(startupDisk disk: StartupDisk) {
+        UserDefaults.standard.set(disk.url.path, forKey: "StartupDisk.\(rawValue)")
+        UserDefaults.standard.set(disk.writable, forKey: "StartupDiskWritable.\(rawValue)")
+    }
+}
+
+/// A startup hard disk image and how it is attached: written in place, or read-only from
+/// memory. A disk that was attached read-only is not written the next time either.
+struct StartupDisk {
+    var url: URL
+    var writable: Bool
+
+    func open() throws -> SCSIDisk {
+        writable ? try SCSIDisk(writableImageAt: url) : try SCSIDisk(image: Array(try Data(contentsOf: url)))
+    }
+
+    /// An alert's title and text when the image cannot be opened and the Macintosh starts without it.
+    func failure(_ error: Error) -> (String, String) {
+        let reason = error as? SCSIDisk.ImageError == .imageInUse ? "It is open in another emulator or tool." : "\(error)."
+        return ("The startup disk \(url.lastPathComponent) could not be opened",
+                "\(reason) The Macintosh has no startup disk: choose one with Machine > Startup Hard Disk… or Machine > Recent Hard Disks.")
+    }
 }
 
 /// What is fixed when a Macintosh is switched on: which machine it is, its ROM and its

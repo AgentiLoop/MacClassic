@@ -156,12 +156,35 @@ if maximumColors != nil && (setup.model != .quadra700 || resolution != "1024x768
     exit(2)
 }
 
+/// A window given no startup disk gets the one this machine last had in a window, attached
+/// as it was then. Headless runs do not: a run from the ROM alone is a use of its own, and
+/// nothing on its command line asked for an image to be written.
+let lastDisk = display && diskPath == nil ? setup.model.rememberedStartupDisk : nil
+var startupNotice: (String, String)?
+if let lastDisk {
+    diskPath = lastDisk.url.path
+    writableDisk = lastDisk.writable
+    print("Startup disk: \(lastDisk.url.path) (last used for the \(setup.model.name))")
+}
+
+/// The remembered startup disk could not be opened: the window opens with the drive empty
+/// and says why. A disk named on the command line that cannot be opened ends the launch.
+@MainActor func startWithoutRememberedDisk(_ error: Error) {
+    guard let lastDisk else { return }
+    startupNotice = lastDisk.failure(error)
+    print("\(startupNotice!.0): \(error). Starting without a startup disk.")
+    diskPath = nil
+}
+
 /// Opens the window on `machine`, which was built from `setup`, until the user quits.
 @MainActor func runWindow<Machine: EmulatedMachine>(_ machine: Machine, media: MachineDisplay.Media) {
     setup.model.remember(rom: setup.rom)
+    if let boot = media.boot { setup.model.remember(startupDisk: StartupDisk(url: boot, writable: writableDisk)) }
     let cap = limit == 0 ? nil : UInt64(limit)
-    MachineDisplay(engine: MachineEmulator(machine: machine, limit: cap, turbo: turbo), setup: setup, limit: cap,
-                   snapshot: snapshot, media: media).run()
+    let window = MachineDisplay(engine: MachineEmulator(machine: machine, limit: cap, turbo: turbo), setup: setup, limit: cap,
+                                snapshot: snapshot, media: media)
+    window.launchNotice = startupNotice
+    window.run()
 }
 
 /// Puts the second hard disk, CD-ROM and floppy images named on the command line into
@@ -210,11 +233,15 @@ if setup.model == .quadra700 {
             print("Experimental 1024x768: in-memory ROM patch, 4 MB VRAM; black & white, 4, 16, 256 colors and \(maximumColors == .thousands ? "thousands" : "millions"). The other direct-color depth is not advertised. Not a stock Quadra monitor mode.")
         }
         if let diskPath {
-            let url = URL(fileURLWithPath: diskPath)
-            let disk = writableDisk ? try SCSIDisk(writableImageAt: url)
-                : try SCSIDisk(image: Array(try Data(contentsOf: url)))
-            machine.bus.scsi.attach(disk, id: 0)
-            print("Attached \(writableDisk ? "WRITABLE" : "read-only") SCSI ID 0 on the 53C96: \(diskPath)")
+            do {
+                let url = URL(fileURLWithPath: diskPath)
+                let disk = writableDisk ? try SCSIDisk(writableImageAt: url)
+                    : try SCSIDisk(image: Array(try Data(contentsOf: url)))
+                machine.bus.scsi.attach(disk, id: 0)
+                print("Attached \(writableDisk ? "WRITABLE" : "read-only") SCSI ID 0 on the 53C96: \(diskPath)")
+            } catch let error where lastDisk != nil {
+                startWithoutRememberedDisk(error)
+            }
         }
         let media = try attachMedia(to: &machine)
         print("Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(Quadra700Bus.romSize) ROM bytes.")
@@ -292,14 +319,18 @@ do {
         print("Experimental \(videoMode.width)×\(videoMode.height) monochrome desktop: ROM patched in memory only; fixed-screen software may be incompatible.")
     }
     if let diskPath {
-        let url = URL(fileURLWithPath: diskPath)
-        if writableDisk {
-            try machine.bus.scsi.attachWritableDisk(at: url)
-            print("Attached WRITABLE SCSI ID 0: \(diskPath). Completed writes are saved immediately; use a working copy.")
-        } else {
-            let image = Array(try Data(contentsOf: url))
-            try machine.bus.scsi.attachDisk(image)
-            print("Attached read-only SCSI ID 0: \(diskPath) (\(image.count) bytes)")
+        do {
+            let url = URL(fileURLWithPath: diskPath)
+            if writableDisk {
+                try machine.bus.scsi.attachWritableDisk(at: url)
+                print("Attached WRITABLE SCSI ID 0: \(diskPath). Completed writes are saved immediately; use a working copy.")
+            } else {
+                let image = Array(try Data(contentsOf: url))
+                try machine.bus.scsi.attachDisk(image)
+                print("Attached read-only SCSI ID 0: \(diskPath) (\(image.count) bytes)")
+            }
+        } catch let error where lastDisk != nil {
+            startWithoutRememberedDisk(error)
         }
     }
     let media = try attachMedia(to: &machine)

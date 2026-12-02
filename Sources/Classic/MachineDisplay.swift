@@ -146,6 +146,8 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
                           backing: .buffered, defer: false)
     private(set) var log: StatusLog
     var media: Media
+    /// An alert's title and text to show once the window is open.
+    var launchNotice: (String, String)?
     var drives = DriveStatus()
     /// The emulator's status has shown the disk that the host put in; until then a
     /// status without it is only out of date, not an eject by Mac OS.
@@ -283,6 +285,7 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Collects audio a frame at a time (16.7 ms) and presents at most 60 frames a second.
         timer = Timer(timeInterval: 1.0 / 120, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         RunLoop.main.add(timer!, forMode: .common)
+        if let launchNotice { alert(launchNotice.0, launchNotice.1) }
         app.run()
     }
 

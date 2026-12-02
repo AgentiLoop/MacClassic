@@ -233,8 +233,8 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         log.write("ROM changed: \(setup.romDescription), \(url.path). Macintosh restarted.")
     }
 
-    /// Switches the window to the other Macintosh, with the ROM it last used. Its disks
-    /// are another machine's, so the drives start out empty.
+    /// Switches the window to the other Macintosh, with the ROM and the startup disk it
+    /// last used. The disks in the drives now are this machine's and are taken out.
     @objc func chooseModel(_ sender: NSMenuItem) {
         let model = MachineModel.allCases[sender.tag]
         guard model != setup.model else { return }
@@ -248,8 +248,10 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         }
         // With disks mounted, closeMachine asks, and more sternly.
         let mounted = !drives.disksClean || drives.floppyHeld.contains(true)
+        let last = model.rememberedStartupDisk
+        let start = last.map { "starts up from \($0.url.lastPathComponent), its last startup disk" } ?? "starts with empty drives"
         guard stopped != nil || mounted || confirm("Switch to the \(model.name)?",
-                                                    "The \(setup.model.name) is switched off and its disks are taken out of the drives.",
+                                                    "The \(setup.model.name) is switched off and its disks are taken out of the drives. The \(model.name) \(start).",
                                                     button: "Switch") else { return }
         guard let forced = closeMachine(verb: "Switch") else { return }
         let old = setup.model.name
@@ -257,9 +259,20 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         media = Media()
         floppySeen = floppySeen.map { _ in true }
         cdSeen = true
+        var failure: (String, String)?
+        if let last {
+            do {
+                // The new machine is not running yet, so the disk is attached at once.
+                machine.apply(.attachHardDisk(try last.open(), id: 0))
+                media.boot = last.url
+            } catch {
+                failure = last.failure(error)
+            }
+        }
         install(machine, setup: new)
         model.remember(rom: rom)
-        log.write("Switched from the \(old). ROM: \(rom.path). The drives are empty.")
+        log.write("Switched from the \(old). ROM: \(rom.path). Startup disk: \(media.boot?.path ?? "none").")
+        if let failure { alert(failure.0, failure.1) }
     }
 
     // MARK: New disks
@@ -493,6 +506,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
                 media.second = url
             }
             if let url { remember(url, in: "RecentHardDisks") }
+            if id == 0, let url, let disk { setup.model.remember(startupDisk: StartupDisk(url: url, writable: disk.writable)) }
             log.write("SCSI ID \(id): \(url?.path ?? "removed"). Macintosh restarted.")
             resumeIfStopped()
             updateTitle()

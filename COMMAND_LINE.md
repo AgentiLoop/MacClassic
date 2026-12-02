@@ -12,12 +12,14 @@ swift build -c release
 
 ROMs and disk images are not included; supply your own.
 
-## Which Macintosh and which ROM
+## Which Macintosh, which ROM and which startup disk
 
-A window remembers the machine it last ran and the ROM each machine last used, so the
-ROM path is only needed the first time or to override what is remembered.
+A window remembers the machine it last ran and, for each machine, the ROM and the
+startup hard disk it last used, so the ROM path and `--disk`/`--writable-disk` are only
+needed the first time or to override what is remembered.
 
-- **With no arguments at all** a window opens with the machine used last and its ROM.
+- **With no arguments at all** a window opens with the machine used last, its ROM and
+  its startup disk.
   If no ROM is remembered yet, a file panel asks for one, and the ROM chosen decides
   the machine: a 512 KiB file starts the Macintosh Classic, a 1 MiB file the Quadra 700.
 - **With a ROM path and no `--machine`** the size of the file decides the machine in
@@ -25,6 +27,13 @@ ROM path is only needed the first time or to override what is remembered.
 - **Without a ROM path** the ROM remembered for the machine is used (`--machine`, or
   the Classic). Headless runs use what is remembered but never change it; with nothing
   remembered they stop with an error instead of asking.
+- **A window without `--disk` or `--writable-disk`** starts up from the disk that machine
+  last had as its startup disk in a window, whether it came from the command line or
+  from **Machine > Startup Hard Disk…**. It is attached as it was then: a disk given with
+  `--disk` stays read-only. If the image is gone the drive is empty; if it cannot be
+  opened (for one, another emulator has it open) the window opens without it and says so.
+  There is no option yet to open a window with an empty drive once a disk is remembered.
+  Headless runs never attach a remembered disk.
 - **In the window**, **Machine > Model** switches between the two machines and
   **Machine > ROM** changes the ROM; see "Drives and the Machine menu".
 
@@ -141,7 +150,7 @@ at a halt, to `~/Library/Logs/MacClassic/Quadra700.log` or `MacintoshClassic.log
 
 | Machine menu | What it does |
 |---|---|
-| Model | Macintosh Classic or Quadra 700; the one running is checked. Choosing the other switches the first off, takes its disks out of the drives and starts the other in the same window from the ROM it last used (a file panel asks the first time). The drives start out empty, so choose a startup disk next. If Mac OS still has a writable disk mounted, the same warning as at Quit appears first. The screen size carries over when the other machine has it too. |
+| Model | Macintosh Classic or Quadra 700; the one running is checked. Choosing the other switches the first off, takes its disks out of the drives and starts the other in the same window from the ROM it last used (a file panel asks the first time) and from the startup disk it last had; without one the drives start out empty. If Mac OS still has a writable disk mounted, the same warning as at Quit appears first. The screen size carries over when the other machine has it too. |
 | ROM | Names the ROM in use and its checksum. **Choose ROM…** and **Recent ROMs** (those of this machine's size) build the machine again around another ROM and restart it after asking; hard disks, floppy disks and the CD stay in their drives. A file of the wrong size is refused. So is any ROM but the exact one at `800x600` or `1024x768`, which are patches for that ROM. |
 | Floppy Drive 1, Floppy Drive 2 | One submenu for each floppy drive, with the four items below. |
 | ↳ New Disk… | Creates a floppy image (1.4 MB or 800K) already formatted for Mac OS under the name you give, and inserts it in that drive. No initializing in Mac OS is needed. |
