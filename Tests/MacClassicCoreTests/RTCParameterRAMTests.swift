@@ -1,6 +1,24 @@
 import Testing
 import MacClassicCore
 
+@Test func parameterRAMRestoresAllBytesAndRejectsInvalidLength() throws {
+    let bytes = (0..<256).map { UInt8($0) ^ 0xA5 }
+    var classic = try MacintoshClassic(rom: [UInt8](repeating: 0, count: MacintoshBus.romSize))
+    classic.parameterRAM = bytes
+    #expect(classic.parameterRAM == bytes)
+    classic.parameterRAM = [1, 2, 3]
+    #expect(classic.parameterRAM == bytes)
+    try classic.reset()
+    #expect(classic.parameterRAM == bytes)
+    var quadra = try Quadra700(rom: [UInt8](repeating: 0, count: Quadra700Bus.romSize))
+    quadra.parameterRAM = bytes
+    #expect(quadra.parameterRAM == bytes)
+    quadra.parameterRAM = []
+    #expect(quadra.parameterRAM == bytes)
+    try quadra.reset()
+    #expect(quadra.parameterRAM == bytes)
+}
+
 private struct PRAMHost {
     var bus = try! MacintoshBus(rom: [UInt8](repeating: 0, count: MacintoshBus.romSize))
     let port: UInt32 = 0xEFE1FE
