@@ -255,11 +255,11 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         let model = MachineModel.allCases[sender.tag]
         guard model != setup.model else { return }
         guard let rom = model.rememberedROM ?? choose("Choose a \(model.name) ROM", "A \(model.name) ROM image, \(model.romSize / 1024) KiB. It is remembered for the next time.") else { return }
-        // The screen size carries over when the other machine has it too.
-        let new = MachineSetup(model: model, rom: rom, resolution: setup.resolution.flatMap { model.resolutions.contains($0) ? $0 : nil },
+        let savedSize = UserDefaults.standard.string(forKey: "Resolution.\(model.rawValue)")
+        let new = MachineSetup(model: model, rom: rom, resolution: savedSize.flatMap { model.resolutions.contains($0) ? $0 : nil },
                                maximumColors: setup.maximumColors)
         let machine: any MachineEngine
-        do { machine = try new.engine(limit: limit, turbo: engine.isTurbo) } catch {
+        do { machine = try new.engine(limit: limit, turbo: UserDefaults.standard.bool(forKey: "Turbo.\(model.rawValue)")) } catch {
             return alert("The \(model.name) cannot start from \(rom.lastPathComponent)", error.localizedDescription)
         }
         // With disks mounted, closeMachine asks, and more sternly.
@@ -471,6 +471,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
             media.cd = name
             cdSeen = false
             if disc.deviceBlockSize == nil { remember(url, in: "RecentCDImages") }
+            UserDefaults.standard.set(disc.deviceBlockSize == nil ? url.path : nil, forKey: "CDImage.\(setup.model.rawValue)")
             log.write("CD-ROM inserted: \(url.path), \(disc.size / 1_048_576) MB")
             updateTitle()
         } catch MediaFile.MediaError.cannotOpen(let path, let code) where path.hasPrefix("/dev/") {
@@ -487,6 +488,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         engine.apply(.ejectCD)
         if let cd = media.cd { log.write("CD-ROM ejected: \(cd)") }
         media.cd = nil
+        UserDefaults.standard.removeObject(forKey: "CDImage.\(setup.model.rawValue)")
         updateTitle()
     }
 
