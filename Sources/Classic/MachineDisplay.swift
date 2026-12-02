@@ -467,7 +467,7 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Runs the machine again after a halt or shutdown, once it has been reset.
     func resumeIfStopped() {
-        guard stopped != nil, !engine.isActive else { return }
+        guard !engine.isActive else { return }
         stopped = nil
         lastStatus = (0, 0)
         engine.start()
