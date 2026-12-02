@@ -6,24 +6,47 @@ cores come from [M68K](https://github.com/AgentiLoop/M68K) 1.1.0 or later.
 
 ```sh
 swift build -c release
-.build/release/Classic <ROM path> [instruction limit] [options]
-# or: swift run -c release Classic <ROM path> [instruction limit] [options]
+.build/release/Classic [ROM path] [instruction limit] [options]
+# or: swift run -c release Classic [ROM path] [instruction limit] [options]
 ```
 
 ROMs and disk images are not included; supply your own.
+
+## Which Macintosh and which ROM
+
+A window remembers the machine it last ran and the ROM each machine last used, so the
+ROM path is only needed the first time or to override what is remembered.
+
+- **With no arguments at all** a window opens with the machine used last and its ROM.
+  If no ROM is remembered yet, a file panel asks for one, and the ROM chosen decides
+  the machine: a 512 KiB file starts the Macintosh Classic, a 1 MiB file the Quadra 700.
+- **With a ROM path and no `--machine`** the size of the file decides the machine in
+  the same way.
+- **Without a ROM path** the ROM remembered for the machine is used (`--machine`, or
+  the Classic). Headless runs use what is remembered but never change it; with nothing
+  remembered they stop with an error instead of asking.
+- **In the window**, **Machine > Model** switches between the two machines and
+  **Machine > ROM** changes the ROM; see "Drives and the Machine menu".
+
+A ROM is read once, when the Macintosh is switched on, so changing it restarts the
+Macintosh. Only the A49F9914 (Classic) and 420DBFF3 (Quadra 700) ROMs have been run.
+A file of the right size that is not a working ROM for the machine is accepted and
+then does not start up: a copy of the Quadra ROM with one byte changed left the screen
+blank. Choose the previous ROM again from **Machine > ROM > Recent ROMs**. The ROM
+file is never written.
 
 ## Arguments
 
 | Argument | Meaning |
 |---|---|
-| `<ROM path>` | Required. A 512 KiB Macintosh Classic ROM, or a 1 MiB Quadra 700 ROM with `--machine quadra700`. |
+| `[ROM path]` | A 512 KiB Macintosh Classic ROM or a 1 MiB Quadra 700 ROM. Optional once a window has remembered one; see above. A lone number that names no file is taken as the instruction limit. |
 | `[instruction limit]` | Optional number of instructions to run. Default 100,000 headless and `0` with `--display`. `0` means unlimited and is accepted with `--display` or for the Quadra; for a long Classic session use a large number such as `9223372036854775807`. |
 
 ## Options
 
 | Option | Classic | Quadra 700 | Meaning |
 |---|---|---|---|
-| `--machine classic\|quadra700` | default | ✓ | Which machine to emulate. |
+| `--machine classic\|quadra700` | ✓ | ✓ | Which machine to emulate. Without it, the ROM file's size decides; without a ROM path either, the machine a window used last (headless: the Classic). |
 | `--display` | ✓ | ✓ | Open a window with keyboard, mouse and sound. Without it the run is headless and prints registers at the end. |
 | `--disk <image>` | ✓ | ✓ | Attach a disk image read-only as SCSI ID 0. |
 | `--writable-disk <image>` | ✓ | ✓ | Attach a disk image read/write as SCSI ID 0. The file is changed in place; use a copy. Cannot be combined with `--disk`. |
@@ -36,7 +59,8 @@ ROMs and disk images are not included; supply your own.
 | `--snapshot <file.png>` | ✓ | ✓ | Save the screen as a PNG when the run ends (instruction limit, halt or STOP). Closing the window does not save one. |
 
 Unknown options, missing values and invalid combinations print an error and exit
-with status 2. Running with no arguments prints the usage line.
+with status 2. `--help` prints the usage line. Running with no arguments opens a window,
+as described above.
 
 ## Macintosh Classic mode
 
@@ -117,6 +141,8 @@ at a halt, to `~/Library/Logs/MacClassic/Quadra700.log` or `MacintoshClassic.log
 
 | Machine menu | What it does |
 |---|---|
+| Model | Macintosh Classic or Quadra 700; the one running is checked. Choosing the other switches the first off, takes its disks out of the drives and starts the other in the same window from the ROM it last used (a file panel asks the first time). The drives start out empty, so choose a startup disk next. If Mac OS still has a writable disk mounted, the same warning as at Quit appears first. The screen size carries over when the other machine has it too. |
+| ROM | Names the ROM in use and its checksum. **Choose ROM…** and **Recent ROMs** (those of this machine's size) build the machine again around another ROM and restart it after asking; hard disks, floppy disks and the CD stay in their drives. A file of the wrong size is refused. So is any ROM but the exact one at `800x600` or `1024x768`, which are patches for that ROM. |
 | Floppy Drive 1, Floppy Drive 2 | One submenu for each floppy drive, with the four items below. |
 | ↳ New Disk… | Creates a floppy image (1.4 MB or 800K) already formatted for Mac OS under the name you give, and inserts it in that drive. No initializing in Mac OS is needed. |
 | ↳ Insert Disk… (⌃⌘F for drive 1, ⇧⌃⌘F for drive 2), Recent Disks | Puts a floppy image in the drive: 400K, 800K, 720K or 1.4 MB of raw sectors, or a Disk Copy 4.2 file. Writable files are written in place and locked against other programs; read-only files appear locked to Mac OS. |

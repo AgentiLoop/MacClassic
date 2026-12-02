@@ -31,7 +31,10 @@ unlimited mode. The default limit is 100,000 (`Sources/Classic/main.swift`).
 **Command-line options, Macintosh Classic mode and Quadra 700 mode are documented
 in [COMMAND_LINE.md](COMMAND_LINE.md).** In short:
 
-- `--machine classic|quadra700`: Macintosh Classic (default) or experimental Quadra 700.
+- `--machine classic|quadra700`: Macintosh Classic or experimental Quadra 700. Without
+  it the ROM file's size decides.
+- The ROM path is optional once a window has run: each machine remembers its ROM, and
+  with no arguments at all a window opens with the machine used last.
 - `--display`: open a window; otherwise run headless.
 - `--disk path` / `--writable-disk path`: attach a read-only or read/write SCSI disk.
 - `--resolution`: Classic `512x342|800x600|1024x768`, Quadra `640x480|1024x768`.
@@ -44,8 +47,9 @@ quit shortcut. Other supported keys and mouse motion are forwarded to ADB
 (`Sources/Classic/MachineDisplay.swift`).
 
 Both machines share one window: the title names the disks in the drives, lights
-beside it show drive activity, and the Machine menu inserts floppy disks and CD-ROMs
-and changes hard disks (`COMMAND_LINE.md`, "Drives and the Machine menu"). The window
+beside it show drive activity, and the Machine menu switches between the two machines,
+changes the ROM, inserts floppy disks and CD-ROMs and changes hard disks
+(`COMMAND_LINE.md`, "Drives and the Machine menu"). The window
 preserves its last frame after execution halts and reports a halt in an alert. Audio
 startup is attempted automatically in display mode; failure is logged without
 preventing the window from running. Emulation runs on its own thread, paced to the
