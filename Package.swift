@@ -12,6 +12,6 @@ let package = Package(
     targets: [
         .target(name: "MacClassicCore", dependencies: [.product(name: "M68K", package: "M68K")]),
         .executableTarget(name: "Classic", dependencies: ["MacClassicCore"]),
-        .testTarget(name: "MacClassicCoreTests", dependencies: ["MacClassicCore"])
+        .testTarget(name: "MacClassicCoreTests", dependencies: ["MacClassicCore", "Classic"])
     ]
 )
