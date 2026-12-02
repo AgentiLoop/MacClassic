@@ -78,7 +78,23 @@ import MacClassicCore
     try machine.bus.scsi.targets[0]!.eject()
     let reopened = try SCSIDisk(writableImageAt: temporary)
     #expect(reopened.canEject, "Clean unmount flags were not persisted")
-    try reopened.eject()
+    defer { try? reopened.eject(force: true) }
+    machine.apply(.attachHardDisk(reopened, id: 0))
+    machine.apply(.reset)
+    try #require(!machine.bus.powerOffRequested, "Reset did not clear guest power-off")
+    let restartedInbox = reopened.desktopTransfer
+    try #require(!restartedInbox.ready, "Reopened disk reused the previous helper handshake")
+    for instruction in 0..<700_000_000 {
+        try machine.step()
+        if restartedInbox.ready { break }
+        if instruction % 20_000_000 == 10_000_000 { machine.bus.adb.key(0x24, down: true) }
+        if instruction % 20_000_000 == 11_000_000 { machine.bus.adb.key(0x24, down: false) }
+    }
+    machine.bus.adb.releaseInput()
+    try #require(restartedInbox.ready, "Desktop Import did not restart after guest shutdown")
+    #expect(!machine.bus.scsi.targets[0]!.canEject, "Restarted startup disk was not mounted")
+    _ = try label("Special")
+    print("Quadra reboot after shutdown reached Desktop Import at \(machine.executedInstructions) instructions")
 }
 
 /// Opt-in Classic counterpart; the source image must have Desktop Import installed.
