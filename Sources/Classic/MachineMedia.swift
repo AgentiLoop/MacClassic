@@ -345,8 +345,9 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
     /// Asks where to save a new image, what Mac OS should call the volume and how big it
     /// is. The panel starts beside the startup disk's image with a name that is free, so
     /// that Save alone gives a usable disk. Nil when cancelled or refused.
-    private func askForNewDisk(title: String, message: String, file: String, volume: String,
-                               sizes: [(title: String, value: Int)], selected: Int) -> (url: URL, name: String, size: Int)? {
+    func askForNewDisk(title: String, message: String, file: String, volume: String,
+                       sizes: [(title: String, value: Int)], selected: Int,
+                       runPanel: (NSSavePanel) -> NSApplication.ModalResponse = { $0.runModal() }) -> (url: URL, name: String, size: Int)? {
         imageView.releaseInput()
         let panel = NSSavePanel()
         panel.title = title
@@ -376,7 +377,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         NSLayoutConstraint.activate([grid.centerXAnchor.constraint(equalTo: box.centerXAnchor),
                                      grid.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
         panel.accessoryView = box
-        guard panel.runModal() == .OK, var url = panel.url else { return nil }
+        guard runPanel(panel) == .OK, var url = panel.url else { return nil }
         if url.pathExtension.isEmpty {
             url.appendPathExtension("img")
             // The panel only asked about replacing the name as typed.
