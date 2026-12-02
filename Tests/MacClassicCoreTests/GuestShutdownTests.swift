@@ -98,7 +98,8 @@ import MacClassicCore
 }
 
 /// Opt-in Classic counterpart; the source image must have Desktop Import installed.
-@Test func classicGuestShutdownUnmountsStartupDisk() throws {
+@Test(arguments: [false, true])
+func classicGuestShutdownUnmountsStartupDisk(viaGuestRestartButton: Bool) throws {
     let env = ProcessInfo.processInfo.environment
     guard let diskPath = env["MACCLASSIC_CLASSIC_SHUTDOWN_TEST_DISK"],
           let romPath = env["MACCLASSIC_CLASSIC_SHUTDOWN_TEST_ROM"] else { return }
@@ -168,23 +169,43 @@ import MacClassicCore
     _ = try label("It is now safe to switch off your Macintosh.")
     _ = try label("Restart")
     #expect(machine.bus.scsi.disk!.canEject, "Classic displayed shutdown before clean disk unmount")
-    try machine.bus.scsi.disk!.eject()
-    let reopened = try SCSIDisk(writableImageAt: temporary)
-    #expect(reopened.canEject, "Classic clean unmount flags were not persisted")
-    defer { try? reopened.eject(force: true) }
-    machine.apply(.attachHardDisk(reopened, id: 0))
-    machine.apply(.reset)
-    let restartedInbox = reopened.desktopTransfer
-    try #require(!restartedInbox.ready, "Reopened Classic disk reused the previous helper handshake")
+    let restartedInbox: DesktopTransfer
+    let commandsBeforeRestart: Int
+    if viaGuestRestartButton {
+        commandsBeforeRestart = machine.bus.scsi.disk!.commandCount
+        restartedInbox = inbox
+        try move(to: label("Restart"), down: false)
+        machine.bus.adb.mouse(dx: 0, dy: 0, down: true)
+        try advance(100_000)
+        machine.bus.adb.mouse(dx: 0, dy: 0, down: false)
+    } else {
+        try machine.bus.scsi.disk!.eject()
+        let reopened = try SCSIDisk(writableImageAt: temporary)
+        #expect(reopened.canEject, "Classic clean unmount flags were not persisted")
+        machine.apply(.attachHardDisk(reopened, id: 0))
+        machine.apply(.reset)
+        restartedInbox = reopened.desktopTransfer
+        commandsBeforeRestart = 0
+        try #require(!restartedInbox.ready, "Reopened Classic disk reused the previous helper handshake")
+    }
+    defer { try? machine.bus.scsi.disk?.eject(force: true) }
+    var polledAfterRestart = false
     for instruction in 0..<700_000_000 {
         try machine.step()
-        if restartedInbox.ready { break }
+        // ready alone can remain true for five seconds after the previous boot.
+        if machine.bus.scsi.disk!.commandCount > commandsBeforeRestart,
+           machine.bus.scsi.disk!.lastCommand.first == 0xC0, restartedInbox.ready {
+            polledAfterRestart = true
+            break
+        }
         if instruction % 20_000_000 == 10_000_000 { machine.bus.adb.key(0x24, down: true) }
         if instruction % 20_000_000 == 11_000_000 { machine.bus.adb.key(0x24, down: false) }
     }
     machine.bus.adb.releaseInput()
-    try #require(restartedInbox.ready, "Classic Desktop Import did not restart after guest shutdown")
+    try #require(polledAfterRestart, "Classic Desktop Import did not poll after restart")
     #expect(!machine.bus.scsi.disk!.canEject, "Restarted Classic startup disk was not mounted")
+    #expect(!machine.bus.scsi.disk!.isEjected)
+    if viaGuestRestartButton { #expect(machine.bus.scsi.disk!.desktopTransfer === inbox) }
     _ = try label("Special")
-    print("Classic reboot after shutdown reached Desktop Import at \(machine.executedInstructions) instructions")
+    print("Classic reboot (guest button=\(viaGuestRestartButton)) reached Desktop Import at \(machine.executedInstructions) instructions")
 }
