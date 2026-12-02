@@ -1,10 +1,11 @@
 import AppKit
 import MacClassicCore
 
-/// The machine window's menus and what they do to the drives: the two floppy drives, CD-ROM
-/// images and discs, the two hard disks, restart. Floppy menu items carry their drive (0 or
-/// 1) in `tag`. Host shortcuts use Control-Command, because a
-/// plain Command key belongs to Mac OS in the window.
+/// The machine window's menus and what they do: which Macintosh it is and its ROM, the two
+/// floppy drives, CD-ROM images and discs, the two hard disks, restart. Floppy menu items
+/// carry their drive (0 or 1) in `tag`, model items their place in `MachineModel.allCases`.
+/// Host shortcuts use Control-Command, because a plain Command key belongs to Mac OS in
+/// the window.
 extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
     func buildMenu() {
         let main = NSMenu()
@@ -48,7 +49,22 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         turboItem.keyEquivalentModifierMask = [.control, .command]
         turboItem.target = self
         turboItem.state = engine.isTurbo ? .on : .off
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            let parent = item(title, nil)
+            parent.submenu = menu
+            return parent
+        }
+        let models = MachineModel.allCases.enumerated().map { index, model -> NSMenuItem in
+            let entry = item(model.name, #selector(chooseModel(_:)))
+            entry.tag = index
+            return entry
+        }
         add("Machine", [
+            submenu("Model", models),
+            submenu("ROM", [romItem, .separator(), item("Choose ROM…", #selector(chooseROM)), recent("RecentROMs")]),
+            .separator(),
             floppyDrive(0),
             floppyDrive(1),
             .separator(),
@@ -78,6 +94,9 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         case #selector(ejectFloppy(_:)): return media.floppies[menuItem.tag] != nil
         case #selector(ejectCD): return media.cd != nil
         case #selector(removeSecondDisk): return media.second != nil
+        case #selector(chooseModel(_:)):
+            menuItem.state = MachineModel.allCases[menuItem.tag] == setup.model ? .on : .off
+            return true
         default: return true
         }
     }
@@ -106,12 +125,21 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
     func menuNeedsUpdate(_ menu: NSMenu) {
         if let (key, drive, _) = recentMenus.first(where: { $0.menu === menu }) {
             menu.removeAllItems()
-            let urls = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { FileManager.default.fileExists(atPath: $0) }
+            var urls = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { FileManager.default.fileExists(atPath: $0) }
                 .map { URL(fileURLWithPath: $0) }
+            if key == "RecentROMs" {
+                // Only the ROMs of the machine in the window; the other model has its own.
+                urls = urls.filter { (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) == setup.model.romSize }
+            }
             for url in urls {
                 let entry = menu.addItem(withTitle: url.lastPathComponent, action: nil, keyEquivalent: "")
                 entry.toolTip = url.path
-                if key == "RecentHardDisks" {
+                if key == "RecentROMs" {
+                    entry.action = #selector(useRecentROM(_:))
+                    entry.target = self
+                    entry.representedObject = url
+                    entry.state = url.path == setup.rom.path ? .on : .off
+                } else if key == "RecentHardDisks" {
                     // A hard disk can go in either place.
                     let places = NSMenu()
                     for (title, action) in [("Start Up from This Disk", #selector(startUpFromRecent(_:))), ("Attach as Second Hard Disk", #selector(attachRecent(_:)))] {
@@ -164,12 +192,74 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
 
     private func choose(_ title: String, _ message: String) -> URL? {
         imageView.releaseInput()
-        let panel = NSOpenPanel()
-        panel.title = title
-        panel.message = message
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        return panel.runModal() == .OK ? panel.url : nil
+        return chooseFile(title, message)
+    }
+
+    // MARK: ROM and model
+
+    @objc func chooseROM() {
+        if let url = choose("Choose a \(setup.model.name) ROM", "A \(setup.model.name) ROM image, \(setup.model.romSize / 1024) KiB. The ROM is read when the Macintosh is switched on, so changing it restarts the Macintosh.") {
+            changeROM(to: url)
+        }
+    }
+
+    @objc func useRecentROM(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL, url.path != setup.rom.path { changeROM(to: url) }
+    }
+
+    /// The ROM is a chip on the logic board, read at power-on: the machine is built again
+    /// around the new ROM and the disks are moved over to it.
+    func changeROM(to url: URL) {
+        var new = setup
+        new.rom = url
+        let machine: any MachineEngine
+        // A file that is no ROM for this machine is refused before anything stops.
+        do { machine = try new.engine(limit: limit, turbo: engine.isTurbo) } catch {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let other = MachineModel(romSize: size).flatMap { $0 == setup.model ? nil : " To use it, choose Machine > Model > \($0.name)." } ?? ""
+            return alert("\(url.lastPathComponent) cannot be used", error.localizedDescription + other)
+        }
+        let unsaved = stopped == nil && !(drives.disksClean && !drives.floppyHeld.contains(true))
+        guard confirm("Use \(url.lastPathComponent) and restart the Macintosh?",
+                      "The ROM is read when the Macintosh is switched on. The disks stay in their drives.\(unsaved ? " Mac OS has not shut down: changes it has not written to its disks will be lost." : "")",
+                      button: "Restart") else { return }
+        guard reopenClosedDisks() else { return }
+        guard engine.stopAndWait() else {
+            return alert("The Macintosh has not stopped yet", "It is waiting for disk I/O to finish. Try again in a moment.")
+        }
+        machine.takeMedia(from: engine.media)
+        install(machine, setup: new)
+        new.model.remember(rom: url)
+        log.write("ROM changed: \(setup.romDescription), \(url.path). Macintosh restarted.")
+    }
+
+    /// Switches the window to the other Macintosh, with the ROM it last used. Its disks
+    /// are another machine's, so the drives start out empty.
+    @objc func chooseModel(_ sender: NSMenuItem) {
+        let model = MachineModel.allCases[sender.tag]
+        guard model != setup.model else { return }
+        guard let rom = model.rememberedROM ?? choose("Choose a \(model.name) ROM", "A \(model.name) ROM image, \(model.romSize / 1024) KiB. It is remembered for the next time.") else { return }
+        // The screen size carries over when the other machine has it too.
+        let new = MachineSetup(model: model, rom: rom, resolution: setup.resolution.flatMap { model.resolutions.contains($0) ? $0 : nil },
+                               maximumColors: setup.maximumColors)
+        let machine: any MachineEngine
+        do { machine = try new.engine(limit: limit, turbo: engine.isTurbo) } catch {
+            return alert("The \(model.name) cannot start from \(rom.lastPathComponent)", error.localizedDescription)
+        }
+        // With disks mounted, closeMachine asks, and more sternly.
+        let mounted = !drives.disksClean || drives.floppyHeld.contains(true)
+        guard stopped != nil || mounted || confirm("Switch to the \(model.name)?",
+                                                    "The \(setup.model.name) is switched off and its disks are taken out of the drives.",
+                                                    button: "Switch") else { return }
+        guard let forced = closeMachine(verb: "Switch") else { return }
+        let old = setup.model.name
+        log.write("Switched to the \(model.name)\(forced ? " without a guest shutdown" : "").")
+        media = Media()
+        floppySeen = floppySeen.map { _ in true }
+        cdSeen = true
+        install(machine, setup: new)
+        model.remember(rom: rom)
+        log.write("Switched from the \(old). ROM: \(rom.path). The drives are empty.")
     }
 
     // MARK: New disks
@@ -432,21 +522,27 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
                 || confirm("Restart without shutting down?",
                            "Mac OS has disks mounted. Special > Restart inside Mac OS is the safe way; restarting here is like the reset switch.",
                            button: "Restart") else { return }
-        // Shut Down closed the hard disk images; a restart opens them again.
-        if stopped != nil, !engine.isActive {
-            for (id, url) in [(0, media.boot), (1, media.second)] {
-                guard let url, engine.media.hardDisk(id: id)?.isEjected == true else { continue }
-                do {
-                    let disk = try SCSIDisk(writableImageAt: url)
-                    engine.apply(.attachHardDisk(disk, id: id))
-                    if id == 0 { imageView.desktopTransfer = disk.desktopTransfer }
-                } catch {
-                    return alert("\(url.lastPathComponent) could not be opened again", "\(error)")
-                }
-            }
-        }
+        guard reopenClosedDisks() else { return }
         engine.apply(.reset)
         log.write("Macintosh restarted from the Machine menu.")
         resumeIfStopped()
+    }
+
+    /// Shut Down closed the hard disk images; a restart opens them again. False, after an
+    /// alert, when one cannot be opened.
+    private func reopenClosedDisks() -> Bool {
+        guard stopped != nil, !engine.isActive else { return true }
+        for (id, url) in [(0, media.boot), (1, media.second)] {
+            guard let url, engine.media.hardDisk(id: id)?.isEjected == true else { continue }
+            do {
+                let disk = try SCSIDisk(writableImageAt: url)
+                engine.apply(.attachHardDisk(disk, id: id))
+                if id == 0 { imageView.desktopTransfer = disk.desktopTransfer }
+            } catch {
+                alert("\(url.lastPathComponent) could not be opened again", "\(error)")
+                return false
+            }
+        }
+        return true
     }
 }

@@ -132,15 +132,19 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var cd: String?
     }
 
-    let engine: any MachineEngine
+    /// The machine in the window. A change of ROM or of model replaces it (`install`).
+    private(set) var engine: any MachineEngine
+    private(set) var setup: MachineSetup
+    /// An instruction count after which the machine stops, for every machine in this window.
+    let limit: UInt64?
     private let snapshot: String?
     private var timer: Timer?
-    private let audio: ClassicAudio
+    private var audio: ClassicAudio
     let imageView = PixelView()
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-    let log: StatusLog
+    private(set) var log: StatusLog
     var media: Media
     var drives = DriveStatus()
     /// The emulator's status has shown the disk that the host put in; until then a
@@ -154,15 +158,19 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let turboItem = NSMenuItem(title: "Turbo", action: #selector(toggleTurbo), keyEquivalent: "t")
     let speedItem = NSMenuItem(title: "Show Speed", action: #selector(toggleSpeed), keyEquivalent: "")
     let discMenu = NSMenu(title: "Insert CD-ROM Disc")
+    /// Names the ROM in use, at the top of Machine > ROM.
+    let romItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     /// Submenus of images used before, with the UserDefaults key that holds their paths
     /// and, for floppy disks, the drive the submenu inserts into.
     let recentMenus: [(key: String, drive: Int, menu: NSMenu)] =
         (0..<FloppyPort.driveCount).map { ("RecentFloppyDisks", $0, NSMenu(title: "Recent Disks")) }
-        + [("RecentCDImages", 0, NSMenu(title: "Recent CD-ROM Images")), ("RecentHardDisks", 0, NSMenu(title: "Recent Hard Disks"))]
+        + [("RecentCDImages", 0, NSMenu(title: "Recent CD-ROM Images")), ("RecentHardDisks", 0, NSMenu(title: "Recent Hard Disks")),
+           ("RecentROMs", 0, NSMenu(title: "Recent ROMs"))]
     private var showSpeed = UserDefaults.standard.bool(forKey: "ShowSpeed")
     private var nextStatus = 0.0, nextLogLine = 0.0
     private var lastStatus = (time: 0.0, instructions: UInt64(0))
     private var speed = 0.0
+    private var frameSize = NSSize.zero
 
     // MARK: Drive lights and speed, in the title bar
 
@@ -199,14 +207,53 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return label
     }()
 
-    /// `limit` is an instruction count, or zero to run until the user quits.
-    init<Machine: EmulatedMachine>(machine: Machine, limit: Int, snapshot: String?, turbo: Bool = false, media: Media = Media()) {
-        engine = MachineEmulator(machine: machine, limit: limit == 0 ? nil : UInt64(limit), turbo: turbo)
-        audio = ClassicAudio(sampleRate: Machine.audioSampleRate, channels: UInt32(Machine.audioChannels))
-        log = StatusLog(name: Machine.displayName.replacingOccurrences(of: " ", with: ""))
+    /// `engine` is a machine built from `setup` that has not run yet; `limit` is nil to
+    /// run until the user quits.
+    init(engine: any MachineEngine, setup: MachineSetup, limit: UInt64?, snapshot: String?, media: Media = Media()) {
+        self.engine = engine
+        self.setup = setup
+        self.limit = limit
+        audio = ClassicAudio(sampleRate: engine.audioSampleRate, channels: UInt32(engine.audioChannels))
+        log = StatusLog(name: engine.machineName.replacingOccurrences(of: " ", with: ""))
         self.snapshot = snapshot
         self.media = media
         super.init()
+    }
+
+    /// Connects the window's keyboard, mouse and Desktop Import to the machine in `engine`,
+    /// which is not running.
+    private func connectEngine() {
+        let engine = engine
+        imageView.desktopTransfer = engine.media.hardDisk(id: 0)?.desktopTransfer
+        imageView.onKey = { code, down in engine.send(.key(code, down)) }
+        imageView.onMouse = { dx, dy, down in engine.send(.mouse(dx, dy, down)) }
+        imageView.onRelease = { engine.send(.release) }
+        imageView.setAccessibilityLabel("\(engine.machineName) display — click to capture mouse; Escape releases")
+        romItem.title = setup.romDescription
+        drives = engine.collect().drives
+    }
+
+    /// Puts another machine in the window and switches it on: the same model around another
+    /// ROM, or the other model. The old machine has stopped, and its disks have been moved
+    /// to the new one or closed.
+    func install(_ new: any MachineEngine, setup: MachineSetup) {
+        imageView.releaseInput()
+        if new.machineName != engine.machineName {
+            audio.stop()
+            audio = ClassicAudio(sampleRate: new.audioSampleRate, channels: UInt32(new.audioChannels))
+            log = StatusLog(name: new.machineName.replacingOccurrences(of: " ", with: ""))
+            do { try audio.start() } catch { log.write("Audio unavailable: \(error)") }
+        }
+        engine = new
+        self.setup = setup
+        connectEngine()
+        if !drives.hasFloppyDrive { media.floppies = media.floppies.map { _ in nil } }
+        stopped = nil
+        lastStatus = (0, 0)
+        speedLabel.stringValue = ""
+        updateTitle()
+        updateLights()
+        engine.start()
     }
 
     func run() {
@@ -214,22 +261,16 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         app.delegate = self
         app.setActivationPolicy(.regular)
         buildMenu()
-        let engine = engine
-        imageView.desktopTransfer = engine.media.hardDisk(id: 0)?.desktopTransfer
-        imageView.onKey = { code, down in engine.send(.key(code, down)) }
-        imageView.onMouse = { dx, dy, down in engine.send(.mouse(dx, dy, down)) }
-        imageView.onRelease = { engine.send(.release) }
+        connectEngine()
         imageView.onCaptureChange = { [weak self] in self?.updateTitle() }
         window.contentView = imageView
         imageView.setAccessibilityElement(true)
         imageView.setAccessibilityRole(.image)
-        imageView.setAccessibilityLabel("\(engine.machineName) display — click to capture mouse; Escape releases")
         window.acceptsMouseMovedEvents = true
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         addTitlebarAccessories()
-        drives = engine.collect().drives
         updateTitle()
         updateLights()
         window.center()
@@ -372,7 +413,9 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func refresh(_ frame: PackedFramebuffer) {
         let size = NSSize(width: frame.width, height: frame.height)
-        if frame.width > 0 && frame.height > 0 && window.contentAspectRatio != size {
+        // A machine put in the window later can have another screen of the same shape.
+        if frame.width > 0 && frame.height > 0 && frameSize != size {
+            frameSize = size
             window.contentAspectRatio = size
             window.contentMinSize = size
             // The compact Macintosh screen opens at twice its size.
@@ -438,8 +481,12 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) { imageView.releaseInput() }
     func windowWillClose(_ notification: Notification) { imageView.releaseInput() }
     func applicationWillResignActive(_ notification: Notification) { imageView.releaseInput() }
-    private func prepareToQuit() -> Bool {
-        guard !checkingQuit else { return false }
+    /// Stops the machine and closes every disk image, asking first when Mac OS still has a
+    /// writable disk mounted; `verb` is what the user is doing, for that alert's button.
+    /// Nil when the machine goes on as before; otherwise whether the disks were closed
+    /// without a guest shutdown. The machine then stays stopped: quit or `install` next.
+    func closeMachine(verb: String) -> Bool? {
+        guard !checkingQuit else { return nil }
         checkingQuit = true
         defer { checkingQuit = false }
         imageView.releaseInput()
@@ -447,9 +494,9 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard engine.stopAndWait() else {
             let alert = NSAlert()
             alert.messageText = "Waiting for disk I/O to finish"
-            alert.informativeText = "The emulator has not stopped yet. The image remains open; try quitting again once I/O completes."
+            alert.informativeText = "The emulator has not stopped yet. The image remains open; try again once I/O completes."
             alert.runModal()
-            return false
+            return nil
         }
         let machine = engine.media
         let disks = machine.hardDisks
@@ -458,12 +505,12 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !disks.allSatisfy({ $0.canEject }) || floppyMounted {
             let alert = NSAlert()
             alert.messageText = "Shut down the emulated Mac first"
-            alert.informativeText = "A writable disk is still mounted, dirty, or its unmount state cannot be verified. Choose Shut Down inside the guest, then quit. Quitting anyway can lose data or corrupt the disk."
+            alert.informativeText = "A writable disk is still mounted, dirty, or its unmount state cannot be verified. Choose Shut Down inside the guest first. Going on anyway can lose data or corrupt the disk."
             alert.addButton(withTitle: "Return to Mac")
-            alert.addButton(withTitle: "Quit Anyway (Unsafe)")
+            alert.addButton(withTitle: "\(verb) Anyway (Unsafe)")
             guard alert.runModal() == .alertSecondButtonReturn else {
                 if wasRunning { engine.start() }
-                return false
+                return nil
             }
             force = true
         }
@@ -471,19 +518,24 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for disk in disks { try disk.eject(force: force) }
             // The machine is stopped, so this takes effect at once.
             engine.apply(.closeRemovableMedia)
-            timer?.invalidate()
-            timer = nil
-            if !ended { log.write("Session ended\(force ? " without a guest shutdown" : "").") }
-            ended = true
-            return true
+            return force
         } catch {
             // Do not resume after a partially successful multi-disk close.
             let alert = NSAlert()
             alert.messageText = "Unable to close disk image"
             alert.informativeText = "The emulator remains stopped. \(error)"
             alert.runModal()
-            return false
+            return nil
         }
+    }
+
+    private func prepareToQuit() -> Bool {
+        guard let force = closeMachine(verb: "Quit") else { return false }
+        timer?.invalidate()
+        timer = nil
+        if !ended { log.write("Session ended\(force ? " without a guest shutdown" : "").") }
+        ended = true
+        return true
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

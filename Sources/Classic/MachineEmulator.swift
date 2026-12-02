@@ -148,6 +148,9 @@ protocol MachineEngine: AnyObject {
     func send(_ input: EmulatorInput)
     /// Changes the machine's media between instructions, or at once when it has stopped.
     func apply(_ command: MediaCommand)
+    /// Moves the disks of another machine, which has stopped for good, into this one
+    /// before it first runs.
+    func takeMedia(from other: any MediaMachine)
     func collect() -> EmulatorOutput
     /// The machine's drives. Read only while the machine is stopped.
     var media: any MediaMachine { get }
@@ -231,6 +234,11 @@ final class MachineEmulator<Machine: EmulatedMachine>: MachineEngine, @unchecked
             let now = DriveStatus(machine)
             lock.withLock { drives = now }
         }
+    }
+
+    func takeMedia(from other: any MediaMachine) {
+        machine.takeMedia(from: other)
+        drives = DriveStatus(machine)
     }
 
     func collect() -> EmulatorOutput {

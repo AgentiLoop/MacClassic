@@ -1,0 +1,118 @@
+import AppKit
+import MacClassicCore
+
+/// The Macintoshes this emulator can be. A ROM file's size tells which one it is for.
+enum MachineModel: String, CaseIterable {
+    case classic, quadra700
+
+    var name: String { self == .classic ? MacintoshClassic.displayName : Quadra700.displayName }
+    var romSize: Int { self == .classic ? MacintoshBus.romSize : Quadra700Bus.romSize }
+    /// Screen sizes, the machine's own first.
+    var resolutions: [String] { self == .classic ? ["512x342", "800x600", "1024x768"] : ["640x480", "1024x768"] }
+
+    init?(romSize: Int) {
+        guard let model = Self.allCases.first(where: { $0.romSize == romSize }) else { return nil }
+        self = model
+    }
+
+    /// The machine used last in a window.
+    static var remembered: MachineModel? { UserDefaults.standard.string(forKey: "Machine").flatMap(MachineModel.init) }
+
+    /// The ROM this machine last ran from in a window, if the file is still there.
+    var rememberedROM: URL? {
+        guard let path = UserDefaults.standard.string(forKey: "ROM.\(rawValue)"),
+              FileManager.default.fileExists(atPath: path) else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
+    /// Makes this machine and `rom` what a launch without a ROM path starts.
+    func remember(rom: URL) {
+        let defaults = UserDefaults.standard
+        defaults.set(rawValue, forKey: "Machine")
+        defaults.set(rom.path, forKey: "ROM.\(rawValue)")
+        var recent = defaults.stringArray(forKey: "RecentROMs") ?? []
+        recent.removeAll { $0 == rom.path }
+        recent.insert(rom.path, at: 0)
+        defaults.set(Array(recent.prefix(8)), forKey: "RecentROMs")
+    }
+}
+
+/// What is fixed when a Macintosh is switched on: which machine it is, its ROM and its
+/// screen. Changing any of them means building the machine again.
+struct MachineSetup {
+    var model: MachineModel
+    var rom: URL
+    /// Nil is the machine's own screen size.
+    var resolution: String?
+    var maximumColors = Quadra700.MaximumColors.millions
+
+    enum SetupError: LocalizedError {
+        case notAROM(URL, size: Int, MachineModel)
+        case screenNeedsOtherROM(URL, String, MachineModel)
+
+        var errorDescription: String? {
+            switch self {
+            case .notAROM(let url, let size, let model):
+                let other = MachineModel(romSize: size).map { " It has the size of a \($0.name) ROM." } ?? ""
+                return "\(url.lastPathComponent) is not a \(model.name) ROM: it holds \(size) bytes, and a \(model.name) ROM holds \(model.romSize).\(other)"
+            case .screenNeedsOtherROM(let url, let resolution, let model):
+                return "\(url.lastPathComponent) cannot be used at \(resolution). That screen size is a patch for one ROM, \(model == .classic ? "A49F9914" : "420DBFF3"); other ROMs run at \(model.resolutions[0]) only."
+            }
+        }
+    }
+
+    /// The file name and the checksum the ROM carries in its first four bytes.
+    var romDescription: String {
+        let head = (try? FileHandle(forReadingFrom: rom).read(upToCount: 4)) ?? Data()
+        return rom.lastPathComponent + (head.count == 4 ? "  ($" + head.map { String(format: "%02X", $0) }.joined() + ")" : "")
+    }
+
+    private func romBytes() throws -> [UInt8] {
+        let bytes = Array(try Data(contentsOf: rom))
+        guard bytes.count == model.romSize else { throw SetupError.notAROM(rom, size: bytes.count, model) }
+        return bytes
+    }
+
+    func classic() throws -> MacintoshClassic {
+        let resolution = resolution ?? model.resolutions[0]
+        guard let mode = ClassicVideoMode(rawValue: resolution) else { throw SetupError.screenNeedsOtherROM(rom, resolution, model) }
+        do {
+            return try MacintoshClassic(rom: romBytes(), videoMode: mode)
+        } catch ClassicVideoMode.PatchError.unsupportedROM {
+            throw SetupError.screenNeedsOtherROM(rom, resolution, model)
+        }
+    }
+
+    func quadra() throws -> Quadra700 {
+        do {
+            return try Quadra700(rom: romBytes(), monitor: resolution == "1024x768" ? .rgb1024x768 : .hiRes640x480,
+                                 maximumColors: maximumColors)
+        } catch Quadra700BusError.unsupportedVideoROM {
+            throw SetupError.screenNeedsOtherROM(rom, resolution ?? model.resolutions[0], model)
+        }
+    }
+
+    /// A machine built from this setup, with no disks, ready for a window to run.
+    func engine(limit: UInt64?, turbo: Bool) throws -> any MachineEngine {
+        switch model {
+        case .classic: return MachineEmulator(machine: try classic(), limit: limit, turbo: turbo)
+        case .quadra700: return MachineEmulator(machine: try quadra(), limit: limit, turbo: turbo)
+        }
+    }
+}
+
+/// Asks for one file. Works before the application's own event loop runs, for a launch
+/// that has no ROM to start from.
+@MainActor func chooseFile(_ title: String, _ message: String) -> URL? {
+    let app = NSApplication.shared
+    if app.activationPolicy() != .regular {
+        app.setActivationPolicy(.regular)
+        app.activate(ignoringOtherApps: true)
+    }
+    let panel = NSOpenPanel()
+    panel.title = title
+    panel.message = message
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    return panel.runModal() == .OK ? panel.url : nil
+}

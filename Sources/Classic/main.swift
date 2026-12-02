@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import MacClassicCore
 import Darwin
 
@@ -27,7 +27,8 @@ var display = false
 var snapshot: String?
 var diskPath: String?
 var writableDisk = false
-var machineName = "classic"
+var machineName: String?
+let usage = "Usage: Classic [ROM path] [instruction limit: default unlimited with --display, otherwise 100000; 0 = unlimited] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] [--turbo (with --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]\nWithout a ROM path the ROM last used in a window is used; with --display and none remembered, a file panel asks. Without --machine a ROM path decides by the file's size (512 KiB Classic, 1 MiB Quadra 700). With no arguments at all a window opens with the machine used last."
 var resolution: String?
 var maximumColors: Quadra700.MaximumColors?
 var turbo = false
@@ -44,6 +45,9 @@ while index < arguments.count {
             exit(2)
         }
         machineName = arguments[index]
+    case "--help", "-h":
+        print(usage)
+        exit(0)
     case "--display": display = true
     case "--turbo": turbo = true
     case "--thousands", "--millions":
@@ -98,25 +102,66 @@ while index < arguments.count {
     }
     index += 1
 }
-guard (1...2).contains(positional.count) else {
-    print("Usage: Classic <ROM path> [instruction limit: default unlimited with --display, otherwise 100000; 0 = unlimited] [--machine classic|quadra700] [--disk image (read-only) | --writable-disk working-copy.img] [--display] [--resolution 512x342|640x480|800x600|1024x768] [--thousands | --millions (Quadra 1024x768 maximum colors; default millions)] [--floppy image] [--floppy2 image] [--cd image] [--second-disk image] [--turbo (with --display: start unthrottled; Control-Command-T toggles)] [--snapshot path.png]")
+guard positional.count <= 2 else {
+    print(usage)
     exit(2)
 }
-let defaultLimit = display ? "0" : "100000"
-guard let limit = Int(positional.count == 2 ? positional[1] : defaultLimit),
-      limit > 0 || (limit == 0 && (machineName == "quadra700" || display)) else {
-    print("Instruction limit must be positive, or 0 to run without one (in a window, or the Quadra headless).")
-    exit(2)
-}
-
-if maximumColors != nil && (machineName != "quadra700" || resolution != "1024x768") {
-    print("--thousands and --millions require --machine quadra700 --resolution 1024x768.")
-    exit(2)
+// Started with nothing to go on, as a double-click does: open a window.
+if arguments.isEmpty { display = true }
+// A lone number that names no file is the instruction limit of a run from the remembered ROM.
+var romPath = positional.first, limitText = positional.count == 2 ? positional[1] : nil
+if positional.count == 1, Int(positional[0]) != nil, !FileManager.default.fileExists(atPath: positional[0]) {
+    (romPath, limitText) = (nil, positional[0])
 }
 
 if turbo && !display {
     print("--turbo requires --display.")
     exit(2)
+}
+
+/// Which machine and which ROM: what the command line says, else what a window last used,
+/// else (in a window) what the user picks.
+let setup: MachineSetup = MainActor.assumeIsolated {
+    let named = machineName.flatMap(MachineModel.init)
+    func romSize(_ url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
+    var rom = romPath.map { URL(fileURLWithPath: $0).absoluteURL }
+    var model = named ?? rom.flatMap { MachineModel(romSize: romSize($0)) }
+        ?? (rom == nil && display ? MachineModel.remembered : nil) ?? .classic
+    if rom == nil {
+        rom = model.rememberedROM
+        if let rom { print("ROM: \(rom.path) (last used for the \(model.name))") }
+    }
+    if rom == nil && display {
+        let wanted = named.map { "A \($0.name) ROM image, \($0.romSize / 1024) KiB." }
+            ?? "A Macintosh Classic ROM image (512 KiB) or a Quadra 700 ROM image (1 MiB): the ROM decides which Macintosh starts."
+        guard let chosen = chooseFile("Choose a Macintosh ROM", wanted + " It is remembered for the next time.") else { exit(0) }
+        rom = chosen
+        if named == nil { model = MachineModel(romSize: romSize(chosen)) ?? model }
+    }
+    guard let rom else {
+        print("No ROM: give a ROM path, or run with --display once and choose one, which is then remembered.")
+        exit(2)
+    }
+    return MachineSetup(model: model, rom: rom, resolution: resolution, maximumColors: maximumColors ?? .millions)
+}
+
+guard let limit = Int(limitText ?? (display ? "0" : "100000")),
+      limit > 0 || (limit == 0 && (setup.model == .quadra700 || display)) else {
+    print("Instruction limit must be positive, or 0 to run without one (in a window, or the Quadra headless).")
+    exit(2)
+}
+
+if maximumColors != nil && (setup.model != .quadra700 || resolution != "1024x768") {
+    print("--thousands and --millions require --machine quadra700 --resolution 1024x768.")
+    exit(2)
+}
+
+/// Opens the window on `machine`, which was built from `setup`, until the user quits.
+@MainActor func runWindow<Machine: EmulatedMachine>(_ machine: Machine, media: MachineDisplay.Media) {
+    setup.model.remember(rom: setup.rom)
+    let cap = limit == 0 ? nil : UInt64(limit)
+    MachineDisplay(engine: MachineEmulator(machine: machine, limit: cap, turbo: turbo), setup: setup, limit: cap,
+                   snapshot: snapshot, media: media).run()
 }
 
 /// Puts the second hard disk, CD-ROM and floppy images named on the command line into
@@ -153,16 +198,14 @@ if turbo && !display {
     return media
 }
 
-if machineName == "quadra700" {
+if setup.model == .quadra700 {
     // Reject unsupported features before opening either the ROM or a disk image.
     guard resolution == nil || resolution == "640x480" || resolution == "1024x768" else {
         print("Quadra --resolution requires 640x480 (default) or 1024x768 (experimental ROM extension).")
         exit(2)
     }
     do {
-        let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
-        var machine = try Quadra700(rom: rom, monitor: resolution == "1024x768" ? .rgb1024x768 : .hiRes640x480,
-                                   maximumColors: maximumColors ?? .millions)
+        var machine = try setup.quadra()
         if resolution == "1024x768" {
             print("Experimental 1024x768: in-memory ROM patch, 4 MB VRAM; black & white, 4, 16, 256 colors and \(maximumColors == .thousands ? "thousands" : "millions"). The other direct-color depth is not advertised. Not a stock Quadra monitor mode.")
         }
@@ -174,12 +217,10 @@ if machineName == "quadra700" {
             print("Attached \(writableDisk ? "WRITABLE" : "read-only") SCSI ID 0 on the 53C96: \(diskPath)")
         }
         let media = try attachMedia(to: &machine)
-        print("Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(rom.count) ROM bytes.")
+        print("Quadra 700: MC68040, \(Quadra700Bus.ramSize / 1024 / 1024) MiB RAM, \(Quadra700Bus.romSize) ROM bytes.")
         print("Reset PC=\(hex(machine.cpu.programCounter)) ISP=\(hex(machine.cpu.interruptStackPointer))")
         if display {
-            MainActor.assumeIsolated {
-                MachineDisplay(machine: machine, limit: limit, snapshot: snapshot, turbo: turbo, media: media).run()
-            }
+            MainActor.assumeIsolated { runWindow(machine, media: media) }
             exit(0)
         }
         var recentPCs: [UInt32] = []
@@ -232,6 +273,9 @@ if machineName == "quadra700" {
         if let snapshot { try saveQuadraScreen(machine.bus.video, to: snapshot) }
         finishDiagnostics()
         exit(0)
+    } catch let error as MachineSetup.SetupError {
+        print(error.localizedDescription)
+        exit(2)
     } catch {
         print("Unable to load Quadra 700: \(error). A 1 MiB Quadra 700 ROM is required; the Classic ROM is not compatible.")
         exit(2)
@@ -243,8 +287,7 @@ guard let videoMode = ClassicVideoMode(rawValue: resolution ?? "512x342") else {
     exit(2)
 }
 do {
-    let rom = Array(try Data(contentsOf: URL(fileURLWithPath: positional[0])))
-    var machine = try MacintoshClassic(rom: rom, videoMode: videoMode)
+    var machine = try setup.classic()
     if videoMode != .classic {
         print("Experimental \(videoMode.width)×\(videoMode.height) monochrome desktop: ROM patched in memory only; fixed-screen software may be incompatible.")
     }
@@ -260,11 +303,9 @@ do {
         }
     }
     let media = try attachMedia(to: &machine)
-    print("Reset PC=\(hex(machine.cpu.programCounter)) SSP=\(hex(machine.cpu.supervisorStackPointer)) ROM=\(rom.count) bytes")
+    print("Reset PC=\(hex(machine.cpu.programCounter)) SSP=\(hex(machine.cpu.supervisorStackPointer)) ROM=\(MacintoshBus.romSize) bytes")
     if display {
-        MainActor.assumeIsolated {
-            MachineDisplay(machine: machine, limit: limit, snapshot: snapshot, turbo: turbo, media: media).run()
-        }
+        MainActor.assumeIsolated { runWindow(machine, media: media) }
         exit(0)
     }
     var recentPCs: [UInt32] = []
@@ -286,6 +327,9 @@ do {
         exit(1)
     }
     if let snapshot { try saveClassicScreen(machine.bus, to: snapshot) }
+} catch let error as MachineSetup.SetupError {
+    print(error.localizedDescription)
+    exit(2)
 } catch {
     print("Unable to load machine or save framebuffer: \(error)")
     exit(2)
