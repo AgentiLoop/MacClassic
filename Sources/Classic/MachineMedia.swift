@@ -84,7 +84,12 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         ])
         speedItem.target = self
         speedItem.state = UserDefaults.standard.bool(forKey: "ShowSpeed") ? .on : .off
-        add("View", [speedItem, item("Show Log in Finder", #selector(showLog))])
+        let sizes = ["512x342", "640x480", "800x600", "1024x768"].map { size -> NSMenuItem in
+            let entry = item(size, #selector(chooseResolution(_:)))
+            entry.representedObject = size
+            return entry
+        }
+        add("View", [submenu("Screen Size", sizes), speedItem, item("Show Log in Finder", #selector(showLog))])
         NSApplication.shared.mainMenu = main
     }
 
@@ -94,6 +99,10 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         case #selector(ejectFloppy(_:)): return media.floppies[menuItem.tag] != nil
         case #selector(ejectCD): return media.cd != nil
         case #selector(removeSecondDisk): return media.second != nil
+        case #selector(chooseResolution(_:)):
+            guard let size = menuItem.representedObject as? String else { return false }
+            menuItem.state = size == (setup.resolution ?? setup.model.resolutions[0]) ? .on : .off
+            return setup.model.resolutions.contains(size)
         case #selector(chooseModel(_:)):
             menuItem.state = MachineModel.allCases[menuItem.tag] == setup.model ? .on : .off
             return true
@@ -209,9 +218,16 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
 
     /// The ROM is a chip on the logic board, read at power-on: the machine is built again
     /// around the new ROM and the disks are moved over to it.
-    func changeROM(to url: URL) {
+    @objc func chooseResolution(_ sender: NSMenuItem) {
+        guard let size = sender.representedObject as? String,
+              setup.model.resolutions.contains(size), size != (setup.resolution ?? setup.model.resolutions[0]) else { return }
+        changeROM(to: setup.rom, resolution: size)
+    }
+
+    func changeROM(to url: URL, resolution: String? = nil) {
         var new = setup
         new.rom = url
+        if let resolution { new.resolution = resolution }
         let machine: any MachineEngine
         // A file that is no ROM for this machine is refused before anything stops.
         do { machine = try new.engine(limit: limit, turbo: engine.isTurbo) } catch {
