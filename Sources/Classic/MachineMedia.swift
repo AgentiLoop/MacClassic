@@ -347,7 +347,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
     /// that Save alone gives a usable disk. Nil when cancelled or refused.
     func askForNewDisk(title: String, message: String, file: String, volume: String,
                        sizes: [(title: String, value: Int)], selected: Int,
-                       runPanel: (NSSavePanel) -> NSApplication.ModalResponse = { $0.runModal() }) -> (url: URL, name: String, size: Int)? {
+                       runPanel: (NSSavePanel) -> URL? = { $0.runModal() == .OK ? $0.url : nil }) -> (url: URL, name: String, size: Int)? {
         imageView.releaseInput()
         let panel = NSSavePanel()
         panel.title = title
@@ -377,7 +377,7 @@ extension MachineDisplay: NSMenuDelegate, NSMenuItemValidation {
         NSLayoutConstraint.activate([grid.centerXAnchor.constraint(equalTo: box.centerXAnchor),
                                      grid.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
         panel.accessoryView = box
-        guard runPanel(panel) == .OK, var url = panel.url else { return nil }
+        guard var url = runPanel(panel) else { return nil }
         if url.pathExtension.isEmpty {
             url.appendPathExtension("img")
             // The panel only asked about replacing the name as typed.
