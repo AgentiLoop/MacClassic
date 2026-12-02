@@ -308,6 +308,14 @@ final class MachineDisplay: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Names the disks in the drives, like the other emulators' windows; no counters.
     func updateTitle() {
+        let defaults = UserDefaults.standard
+        let model = setup.model.rawValue
+        defaults.set(setup.resolution ?? setup.model.resolutions[0], forKey: "Resolution.\(model)")
+        defaults.set(engine.isTurbo, forKey: "Turbo.\(model)")
+        defaults.set(media.second?.path, forKey: "SecondDisk.\(model)")
+        for drive in media.floppies.indices {
+            defaults.set(media.floppies[drive]?.path, forKey: "Floppy\(drive).\(model)")
+        }
         var parts = [engine.machineName]
         if let boot = media.boot { parts.append("HD: " + boot.lastPathComponent) }
         if let second = media.second { parts.append("HD2: " + second.lastPathComponent) }
