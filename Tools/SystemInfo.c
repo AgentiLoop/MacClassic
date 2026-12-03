@@ -113,13 +113,24 @@ static void named(void *dialog, int item, const char *label, U32 selector, int k
     }
     put(dialog,item,s);
 }
+static int configuredClock(U32 *value);
 static void report(void *dialog) {
     U8 s[256]={0}; U32 v;
     named(dialog,4,"CPU:  ",0x70726F63,0);
     named(dialog,5,"FPU:  ",0x66707520,1);
     named(dialog,6,"MMU:  ",0x6D6D7520,2);
     append(s,"Clock:  ");
-    if (!gestalt(0x70636C6B,&v) && v) {
+    if (configuredClock(&v)) {
+        U32 whole=quotient(v,1000000), fraction=quotient(v-whole*1000000,1000);
+        number(s,whole);
+        if (fraction) {
+            append(s,".");
+            if (fraction<100) append(s,"0");
+            if (fraction<10) append(s,"0");
+            number(s,fraction);
+        }
+        append(s," MHz (configured CPU)");
+    } else if (!gestalt(0x70636C6B,&v) && v) {
         number(s,quotient(v,1000000)); append(s,".");
         U32 fraction=quotient(v,1000)-quotient(v,1000000)*1000;
         if (fraction<100) append(s,"0");
@@ -180,8 +191,14 @@ static int hostMicros(U32 *value) {
     *value=longAt(reply+4);
     return 1;
 }
+static int configuredClock(U32 *value) {
+    U8 cdb[10]={0xC4}, reply[8]={0};
+    if (!isMacClassicDisk() || command(cdb,10,reply,8) || longAt(reply)!=0x4D435055) return 0;
+    *value=longAt(reply+4);
+    return *value!=0;
+}
 static void benchmark(void *dialog) {
-    U8 s[256]={0}; U32 start, now, elapsed=0, cycles=0;
+    U8 s[256]={0}; U32 start, now, elapsed=0, iterations=0;
     /* Never issue a vendor command to an unidentified physical SCSI disk. */
     if (!isMacClassicDisk() || !hostMicros(&start)) {
         append(s,"Speed: Update MacClassic for host-clock timing");
@@ -192,26 +209,18 @@ static void benchmark(void *dialog) {
     if (!hostMicros(&start)) return;
     do {
         for (int batch=0; batch<32; ++batch) loop4096();
-        /* Motorola MC68000UM tables 8-5/8-9: ADDQ.L Dn=8 clocks,
-         * DBRA taken=10, expired=14. Count the kernel, not SCSI overhead.
-         * 32 * (4096*8 + 4095*10 + 14) = 2359424 reference clocks.
-         * All CPUs use this same 68000 baseline, NOT native 040 MHz. */
-        cycles+=2359424UL;
+        iterations+=32UL*4096;
         if (!hostMicros(&now)) {
             s[0]=0; append(s,"Speed: Host-clock read failed"); put(dialog,12,s); return;
         }
         elapsed=now-start; /* Unsigned subtraction handles the 71-minute wrap. */
-    } while (elapsed<2000000UL && cycles<2400000000UL);
+    } while (elapsed<2000000UL && iterations<134217728UL);
     s[0]=0;
     if (elapsed<100000UL || elapsed>30000000UL) append(s,"Speed: Timing invalid; please retry");
     else {
-        U32 hundredths=quotient(cycles,quotient(elapsed,100));
-        U32 whole=quotient(hundredths,100), fraction=hundredths-whole*100;
-        append(s,"Speed: "); number(s,whole); append(s,".");
-        if (fraction<10) append(s,"0");
-        number(s,fraction); append(s," MHz (68000-equivalent)");
+        append(s,"Benchmark: "); number(s,quotient(iterations,quotient(elapsed,1000)));
+        append(s," Kloops/sec (host-timed)");
     }
-    put(dialog,7,s);
     put(dialog,12,s);
 }
 void systemInfo(void) {
