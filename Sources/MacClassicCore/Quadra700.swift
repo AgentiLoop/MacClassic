@@ -112,7 +112,7 @@ public struct Quadra700 {
         executedInstructions &+= 1
         if executedInstructions % UInt64(Self.instructionsPerVIATick) == 0 { bus.tickVIAs() }
         if executedInstructions % Self.instructionsPerFrame == 0 { bus.frameTick() }
-        let level = bus.via2.interruptRequested ? 2 : bus.via1.interruptRequested ? 1 : 0
+        let level = bus.interruptLevel
         if level != 0 { try cpu.interrupt(level: level, memory: &bus) }
     }
 
@@ -134,7 +134,7 @@ public struct Quadra700 {
             let now = executedInstructions &+ UInt64(done)
             if now % perTick == 0 { bus.tickVIAs() }
             if now % Self.instructionsPerFrame == 0 { bus.frameTick() }
-            let level = bus.via2.interruptRequested ? 2 : bus.via1.interruptRequested ? 1 : 0
+            let level = bus.interruptLevel
             if level != 0 { try cpu.interrupt(level: level, memory: &bus) }
         }
     }
@@ -209,6 +209,8 @@ public struct Quadra700Bus: M68KBus {
     public var powerOffRequested: Bool { via2.directionB & 4 != 0 && via2.outputB & 4 == 0 }
     private var rtcFrames = 0
     private var rtcClockHigh = true
+    /// The highest autovector level requested: SCC 4, VIA2 2, VIA1 1.
+    var interruptLevel: Int { scc.interruptRequested ? 4 : via2.interruptRequested ? 2 : via1.interruptRequested ? 1 : 0 }
 
     public init(rom: [UInt8]) throws {
         guard rom.count == Self.romSize else { throw Quadra700BusError.invalidROMSize(rom.count) }
