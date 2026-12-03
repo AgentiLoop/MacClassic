@@ -1,32 +1,49 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Macxine — Classic Macintosh emulation for macOS</title>
-<meta name="description" content="Macxine is an open-source Swift emulator for the Macintosh Classic, Classic II and Quadra 700, with Sonnet QuadDoubler mode, Metal graphics and native macOS controls.">
-<link rel="canonical" href="https://macxine.xcf.ai/"><link rel="icon" href="/icon.png" type="image/png">
-<meta property="og:title" content="Macxine"><meta property="og:description" content="Three classic Macs. One native macOS emulator."><meta property="og:image" content="https://macxine.xcf.ai/icon.png"><meta property="og:url" content="https://macxine.xcf.ai/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macxine — Classic Macintosh for your Mac</title>
+<meta name="description" content="A native Swift Macintosh Classic, Classic II and Quadra 700 emulator for macOS. Explore Macxine: Sonnet QuadDoubler mode, Metal graphics and disk-image support. Free and open source; early alpha.">
+<link rel="canonical" href="https://macxine.xcf.ai/">
+<link rel="icon" href="/icon.png" type="image/png">
+<meta property="og:title" content="Macxine — Classic Macintosh for your Mac">
+<meta property="og:description" content="The Macintosh spirit. At home on Mac. Three classic machines in a native Swift app.">
+<meta property="og:url" content="https://macxine.xcf.ai/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Macxine">
+<meta property="og:image" content="https://macxine.xcf.ai/icon.png">
+<meta property="og:image:alt" content="Macxine MX icon: white letters with a dark halo over rainbow bands">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Macxine — Classic Macintosh for your Mac">
+<meta name="twitter:description" content="Three classic Macs. A native Swift app. Free and open source; early alpha.">
+<meta name="twitter:image" content="https://macxine.xcf.ai/icon.png">
 <style>
-:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#101019;color:#f3f3fa}*{box-sizing:border-box}body{margin:0}main{max-width:1050px;margin:auto;padding:64px 24px}header{text-align:center;margin-bottom:64px}header img{width:190px;height:190px}h1{font-size:clamp(3rem,8vw,6rem);margin:0;letter-spacing:-.06em}h2{font-size:2rem;letter-spacing:-.03em}p,li{line-height:1.7;color:#c7c7d8}.lead{font-size:1.4rem;max-width:700px;margin:18px auto}a{color:#a9cbff}nav{display:flex;justify-content:center;flex-wrap:wrap;gap:14px;margin:28px 0}.button{padding:12px 22px;background:#365bca;color:white;border-radius:10px;text-decoration:none;font-weight:650}.secondary{background:#262638}.notice{border-left:3px solid #e8b65b;padding:12px 18px;background:#25212a;border-radius:4px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px}.card{background:#1b1b29;border:1px solid #303044;border-radius:18px;padding:24px}.card h3{margin-top:0;color:white}section{margin:48px 0}pre{overflow:auto;padding:24px;background:#07070d;border-radius:12px;line-height:1.7}code{font-size:.95rem}footer{border-top:1px solid #303044;padding-top:24px;color:#9999b0;font-size:.9rem}
+:root{color-scheme:dark;--bg:#10121b;--panel:#1b1f2d;--text:#f4f4fa;--muted:#b5bdcf;--accent:#a9caff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:17px/1.65 system-ui,-apple-system,BlinkMacSystemFont,sans-serif}a{color:var(--accent);text-underline-offset:4px}a:focus-visible{outline:3px solid #ffda69;outline-offset:5px}.wrap{max-width:1100px;margin:auto;padding:0 28px}.rainbow{height:7px;background:linear-gradient(90deg,#f34b62 0 20%,#ff9b45 20% 40%,#ffe568 40% 60%,#5fce93 60% 80%,#5c9eff 80%)}header{display:flex;justify-content:space-between;align-items:center;padding:24px 0;gap:20px;flex-wrap:wrap}.brand{display:flex;align-items:center;gap:12px;font-weight:750;color:var(--text);text-decoration:none}.brand img{width:44px;height:44px}nav{display:flex;gap:24px;font-size:15px}nav a{text-decoration:none}.hero{padding:68px 0 48px;display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}.eyebrow{color:#ffda69;font:600 13px/1.5 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}h1{font-size:clamp(42px,5.5vw,66px);line-height:1.06;letter-spacing:-.045em;margin:18px 0 24px}h1 span{color:var(--accent)}.lead{color:var(--muted);font-size:20px;max-width:540px}.buttons{display:flex;gap:12px;flex-wrap:wrap;margin:28px 0 16px}.button{display:inline-flex;align-items:center;justify-content:center;border:1px solid #627497;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700}.primary{background:#bed5ff;border-color:#bed5ff;color:#101a30}.button:hover{filter:brightness(1.12)}.small{font-size:13px;color:var(--muted)}figure{margin:0}figure img{display:block;width:100%;height:auto;border-radius:12px;box-shadow:0 24px 70px #0008}figcaption{font-size:12px;color:var(--muted);margin-top:14px;text-align:center}.trust{display:flex;gap:12px 24px;flex-wrap:wrap;padding:24px 0;border-top:1px solid #30364b;border-bottom:1px solid #30364b;color:var(--muted);font-size:14px}section{padding:48px 0}h2{font-size:30px;line-height:1.2;letter-spacing:-.025em;margin:0 0 24px}h3{font-size:19px;margin:0 0 8px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.card{padding:25px;border:1px solid #30364b;border-radius:14px;background:var(--panel)}.card p{margin:0;color:var(--muted);font-size:15px}.setup{display:grid;grid-template-columns:1fr 1fr;gap:36px}.setup ol{padding-left:24px;margin:0}.setup li{padding:0 0 12px 5px}.notice{border-left:3px solid #ffda69;padding:18px 22px;background:#242333;color:var(--muted)}.sister{background:linear-gradient(120deg,#2a2251,#1b253b);border:1px solid #554d82;border-radius:16px;padding:30px;display:flex;align-items:center;justify-content:space-between;gap:24px}.sister h2{margin:7px 0 12px}.sister p{margin:0;color:var(--muted);max-width:650px}footer{padding:36px 0 44px;color:var(--muted);font-size:14px;border-top:1px solid #30364b}footer p{margin:8px 0}@media(max-width:800px){.hero{grid-template-columns:1fr;padding-top:34px}.grid,.setup{grid-template-columns:1fr}.sister{display:block}.sister .button{margin-top:24px}nav{gap:16px}.wrap{padding:0 20px}}
 </style>
 </head>
-<body><main>
-<header><img src="/icon.png" alt="MX in white with a dark halo over rainbow bands" width="190" height="190"><h1>Macxine</h1><p class="lead">Three classic Macs.<br>One native macOS emulator.</p><p>Macintosh Classic · Classic II · Quadra 700<br>Written in Swift. Free and open source. Formerly MacClassic.</p><nav><a class="button" href="https://github.com/AgentiLoop/Macxine">Get the source</a><a class="button secondary" href="https://github.com/AgentiLoop/Macxine#build-and-run">Build &amp; run</a><a class="button secondary" href="https://github.com/AgentiLoop/Macxine/blob/main/COMMAND_LINE.md">Documentation</a></nav></header>
-<p class="notice"><strong>Early alpha.</strong> Compatibility is incomplete and Classic II/Quadra modes are experimental. Bring your own legally obtained ROMs and disk images. No Apple system software is included.</p>
-<section><h2>Choose your Macintosh</h2><div class="grid">
-<article class="card"><h3>Macintosh Classic</h3><p>Motorola 68000, 4 MiB RAM and a 512 × 342 monochrome screen. Experimental larger monochrome desktops up to 1024 × 768.</p></article>
-<article class="card"><h3>Macintosh Classic II</h3><p>MC68030, MMU and MC68882 floating point, 10 MiB RAM and the compact Mac's monochrome display.</p></article>
-<article class="card"><h3>Quadra 700</h3><p>MC68040, 36 MiB RAM, colour graphics and stereo sound. Experimental 1024 × 768 with thousands or millions of colours.</p></article>
+<body>
+<div class="rainbow" aria-hidden="true"></div>
+<div class="wrap">
+<header><a class="brand" href="/" aria-label="Macxine home"><img src="/icon.png" width="44" height="44" alt="">Macxine</a><nav aria-label="Main navigation"><a href="#start">Get started</a><a href="https://github.com/AgentiLoop/Macxine">Source</a><a href="https://macmiga.xcf.ai">MacMiga ↗</a></nav></header>
+<main>
+<div class="hero">
+<div><div class="eyebrow">Early alpha · Classic, Classic II &amp; Quadra</div><h1>The Macintosh spirit.<br><span>At home on Mac.</span></h1><p class="lead">Three classic Macintosh computers, emulated in Swift. Bring your own ROMs and disks, and explore the Macintosh Classic, Classic II and Quadra 700 in a native macOS app.</p><div class="buttons"><a class="button primary" href="https://github.com/AgentiLoop/Macxine#build-and-run">Build for Mac →</a><a class="button" href="https://github.com/AgentiLoop/Macxine/blob/main/COMMAND_LINE.md">User guide</a></div><p class="small">macOS 13+ · Swift 6 · Free &amp; open source · Formerly MacClassic</p></div>
+<figure><img src="/icon.png" width="1024" height="1024" alt="Macxine MX icon, with white letters and a dark halo over rainbow bands" fetchpriority="high"><figcaption>Macxine. Classic Macintosh, with a native Mac home.</figcaption></figure>
+</div>
+<div class="trust"><span>Native Swift app</span><span>Metal graphics</span><span>Three Macintosh models</span><span>Open source</span></div>
+<section aria-labelledby="features"><h2 id="features">Little machines. A lot to explore.</h2><div class="grid">
+<article class="card"><h3>Three generations</h3><p>Classic 68000 monochrome, Classic II with a 68030 and MC68882 FPU, or Quadra 700 with a 68040 and colour graphics. Experimental larger displays reach 1024 × 768.</p></article>
+<article class="card"><h3>Sonnet &amp; Turbo</h3><p>Model a 50 MHz Sonnet QuadDoubler in the Quadra, or enable unthrottled Turbo. The accelerator is instruction-based; Turbo also speeds guest timers and mutes sound.</p></article>
+<article class="card"><h3>Native on your Mac</h3><p>Keyboard and mouse input, Metal rendering with a CPU fallback, sound output, saved per-model settings and PRAM. Choose your machine and media from native menus.</p></article>
+<article class="card"><h3>Floppies &amp; hard disks</h3><p>SCSI startup and secondary hard disks, two floppy drives and CD-ROM media. Use writable working copies, keep backups and shut down inside the guest before quitting.</p></article>
+<article class="card"><h3>Bring your files along</h3><p>The Desktop Import guest helper accepts file and folder drops while preserving resource forks. System Info reports the configured CPU clock and host-timed benchmarks.</p></article>
+<article class="card"><h3>Open by design</h3><p>Explore the Swift emulator and M68K CPU package, build from source, or help improve compatibility. Headless runs support instruction limits, diagnostics and PNG snapshots.</p></article>
 </div></section>
-<section><h2>Classic software. Native controls.</h2><div class="grid">
-<article class="card"><h3>Sonnet + Turbo</h3><p>Choose the stock 25 MHz Quadra or a modelled 50 MHz Sonnet QuadDoubler. Separately enable unthrottled Turbo, which also speeds guest timers and mutes audio.</p></article>
-<article class="card"><h3>Metal graphics &amp; sound</h3><p>GPU decoding of packed guest pixels with a CPU fallback, keyboard and mouse capture, audio output and per-session logs.</p></article>
-<article class="card"><h3>Disks &amp; file transfers</h3><p>SCSI hard disks, two floppy drives and CD-ROM media. The Desktop Import guest helper supports copy-only file/folder drops with resource forks.</p></article>
-<article class="card"><h3>Tools for exploration</h3><p>Headless execution, PNG snapshots, register diagnostics and a guest System Info utility with configured clock reporting and host-timed benchmarks.</p></article>
-</div></section>
-<section><h2>Build Macxine</h2><p>macOS 13 or later, with a Swift 6 toolchain. The M68K CPU package is fetched automatically.</p><pre><code>git clone https://github.com/AgentiLoop/Macxine.git
-cd Macxine
-python3 Tools/build_app.py
-open .build/Macxine.app</code></pre><p>The local app is ad-hoc signed, not notarized. Select your own ROM and startup disk on first launch. Shut down inside the guest before quitting; keep backups of writable images.</p></section>
-<footer>Macxine is an independent open-source project by <a href="https://agent.xcf.ai">AgentiLoop</a>. Hardware names identify the systems being emulated. <a href="https://github.com/AgentiLoop/Macxine/blob/main/LICENSE">License</a> · <a href="https://github.com/AgentiLoop/Macxine/issues">Report an issue</a></footer>
-</main></body></html>
+<section id="start" aria-labelledby="start-title"><h2 id="start-title">Start with your own collection.</h2><div class="setup"><ol><li>Clone <a href="https://github.com/AgentiLoop/Macxine">AgentiLoop/Macxine</a>. With a Swift 6 toolchain installed, run <code>python3 Tools/build_app.py</code> in the project folder.</li><li>Open <strong>.build/Macxine.app</strong> and choose your own Macintosh ROM and a compatible startup disk image.</li><li>Use the <strong>Machine</strong> menu to choose the model, insert media or enable the Quadra's Sonnet upgrade. Shut down in Mac OS before closing a writable session.</li></ol><div class="notice"><strong>Early alpha, honest expectations.</strong><p>Compatibility is a work in progress. Classic II and Quadra modes are experimental. No Macintosh ROMs or operating systems are bundled. Local builds are ad-hoc signed, not notarized. Supply images you have the right to use.</p><a href="https://github.com/AgentiLoop/Macxine#readme">Read the setup and compatibility guide →</a></div></div></section>
+<section aria-labelledby="sister-title"><div class="sister"><div><div class="eyebrow">Our sister project</div><h2 id="sister-title">Another classic. Meet MacMiga.</h2><p>A native Swift Amiga 500 emulator for macOS. Two projects, one love of classic computers — and a shared rainbow design.</p></div><a class="button" href="https://macmiga.xcf.ai">Explore MacMiga ↗</a></div></section>
+</main>
+<footer><p>Created by Todd Bruss · <a href="https://github.com/AgentiLoop/Macxine">Source on GitHub</a> · <a href="https://github.com/AgentiLoop/Macxine/issues">Report an issue</a> · <a href="https://github.com/AgentiLoop/Macxine/blob/main/LICENSE">License</a></p><p>Independent Macintosh emulation. Hardware names identify the systems being emulated. · Sister project: <a href="https://macmiga.xcf.ai">MacMiga</a></p></footer>
+</div>
+</body>
+</html>
