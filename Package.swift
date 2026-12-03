@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "MacClassic",
+    name: "Macxine",
     platforms: [.macOS(.v13)],
     products: [
         .library(name: "MacClassicCore", targets: ["MacClassicCore"]),
-        .executable(name: "Classic", targets: ["Classic"])
+        .executable(name: "Macxine", targets: ["Classic"])
     ],
     dependencies: [.package(url: "https://github.com/AgentiLoop/M68K.git", from: "1.2.0")],
     targets: [
