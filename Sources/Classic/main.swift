@@ -293,7 +293,7 @@ if setup.model == .quadra700 {
                 let url = URL(fileURLWithPath: diskPath)
                 let disk = writableDisk ? try SCSIDisk(writableImageAt: url)
                     : try SCSIDisk(image: Array(try Data(contentsOf: url)))
-                machine.bus.scsi.attach(disk, id: 0)
+                machine.attachHardDisk(disk, id: 0)
                 print("Attached \(writableDisk ? "WRITABLE" : "read-only") SCSI ID 0 on the 53C96: \(diskPath)")
             } catch let error where lastDisk != nil {
                 startWithoutRememberedDisk(error)
