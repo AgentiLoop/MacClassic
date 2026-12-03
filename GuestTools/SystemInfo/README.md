@@ -2,7 +2,7 @@
 
 ## Install this revision
 
-Use the rebuilt `.build/MacClassic.app` and replace the guest's old System Info
+Use the rebuilt `.build/Macxine.app` and replace the guest's old System Info
 with `GuestTools/SystemInfo/System Info`. Shut down the guest normally before
 quitting/relaunching the emulator. A running old emulator cannot answer the new
 configured-clock query. Desktop Import does not overwrite an existing file;

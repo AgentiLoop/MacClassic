@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Macxine — Classic Macintosh emulation for macOS</title>
+<meta name="description" content="Macxine is an open-source Swift emulator for the Macintosh Classic, Classic II and Quadra 700, with Sonnet QuadDoubler mode, Metal graphics and native macOS controls.">
+<link rel="canonical" href="https://macxine.xcf.ai/"><link rel="icon" href="/icon.png" type="image/png">
+<meta property="og:title" content="Macxine"><meta property="og:description" content="Three classic Macs. One native macOS emulator."><meta property="og:image" content="https://macxine.xcf.ai/icon.png"><meta property="og:url" content="https://macxine.xcf.ai/">
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#101019;color:#f3f3fa}*{box-sizing:border-box}body{margin:0}main{max-width:1050px;margin:auto;padding:64px 24px}header{text-align:center;margin-bottom:64px}header img{width:190px;height:190px}h1{font-size:clamp(3rem,8vw,6rem);margin:0;letter-spacing:-.06em}h2{font-size:2rem;letter-spacing:-.03em}p,li{line-height:1.7;color:#c7c7d8}.lead{font-size:1.4rem;max-width:700px;margin:18px auto}a{color:#a9cbff}nav{display:flex;justify-content:center;flex-wrap:wrap;gap:14px;margin:28px 0}.button{padding:12px 22px;background:#365bca;color:white;border-radius:10px;text-decoration:none;font-weight:650}.secondary{background:#262638}.notice{border-left:3px solid #e8b65b;padding:12px 18px;background:#25212a;border-radius:4px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px}.card{background:#1b1b29;border:1px solid #303044;border-radius:18px;padding:24px}.card h3{margin-top:0;color:white}section{margin:48px 0}pre{overflow:auto;padding:24px;background:#07070d;border-radius:12px;line-height:1.7}code{font-size:.95rem}footer{border-top:1px solid #303044;padding-top:24px;color:#9999b0;font-size:.9rem}
+</style>
+</head>
+<body><main>
+<header><img src="/icon.png" alt="MX in white with a dark halo over rainbow bands" width="190" height="190"><h1>Macxine</h1><p class="lead">Three classic Macs.<br>One native macOS emulator.</p><p>Macintosh Classic · Classic II · Quadra 700<br>Written in Swift. Free and open source. Formerly MacClassic.</p><nav><a class="button" href="https://github.com/AgentiLoop/Macxine">Get the source</a><a class="button secondary" href="https://github.com/AgentiLoop/Macxine#build-and-run">Build &amp; run</a><a class="button secondary" href="https://github.com/AgentiLoop/Macxine/blob/main/COMMAND_LINE.md">Documentation</a></nav></header>
+<p class="notice"><strong>Early alpha.</strong> Compatibility is incomplete and Classic II/Quadra modes are experimental. Bring your own legally obtained ROMs and disk images. No Apple system software is included.</p>
+<section><h2>Choose your Macintosh</h2><div class="grid">
+<article class="card"><h3>Macintosh Classic</h3><p>Motorola 68000, 4 MiB RAM and a 512 × 342 monochrome screen. Experimental larger monochrome desktops up to 1024 × 768.</p></article>
+<article class="card"><h3>Macintosh Classic II</h3><p>MC68030, MMU and MC68882 floating point, 10 MiB RAM and the compact Mac's monochrome display.</p></article>
+<article class="card"><h3>Quadra 700</h3><p>MC68040, 36 MiB RAM, colour graphics and stereo sound. Experimental 1024 × 768 with thousands or millions of colours.</p></article>
+</div></section>
+<section><h2>Classic software. Native controls.</h2><div class="grid">
+<article class="card"><h3>Sonnet + Turbo</h3><p>Choose the stock 25 MHz Quadra or a modelled 50 MHz Sonnet QuadDoubler. Separately enable unthrottled Turbo, which also speeds guest timers and mutes audio.</p></article>
+<article class="card"><h3>Metal graphics &amp; sound</h3><p>GPU decoding of packed guest pixels with a CPU fallback, keyboard and mouse capture, audio output and per-session logs.</p></article>
+<article class="card"><h3>Disks &amp; file transfers</h3><p>SCSI hard disks, two floppy drives and CD-ROM media. The Desktop Import guest helper supports copy-only file/folder drops with resource forks.</p></article>
+<article class="card"><h3>Tools for exploration</h3><p>Headless execution, PNG snapshots, register diagnostics and a guest System Info utility with configured clock reporting and host-timed benchmarks.</p></article>
+</div></section>
+<section><h2>Build Macxine</h2><p>macOS 13 or later, with a Swift 6 toolchain. The M68K CPU package is fetched automatically.</p><pre><code>git clone https://github.com/AgentiLoop/Macxine.git
+cd Macxine
+python3 Tools/build_app.py
+open .build/Macxine.app</code></pre><p>The local app is ad-hoc signed, not notarized. Select your own ROM and startup disk on first launch. Shut down inside the guest before quitting; keep backups of writable images.</p></section>
+<footer>Macxine is an independent open-source project by <a href="https://agent.xcf.ai">AgentiLoop</a>. Hardware names identify the systems being emulated. <a href="https://github.com/AgentiLoop/Macxine/blob/main/LICENSE">License</a> · <a href="https://github.com/AgentiLoop/Macxine/issues">Report an issue</a></footer>
+</main></body></html>

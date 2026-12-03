@@ -1,24 +1,24 @@
-# Classic command line
+# Macxine command line
 
-The `Classic` executable runs a **Macintosh Classic** (MC68000, the default), an
+The `Macxine` executable runs a **Macintosh Classic** (MC68000, the default), an
 experimental **Macintosh Classic II** (MC68030) or an experimental **Quadra 700**
 (MC68040), headless or in a window. The CPU
 cores come from [M68K](https://github.com/AgentiLoop/M68K) 1.1.4 or later.
 
 ```sh
 swift build -c release
-.build/release/Classic [ROM path] [instruction limit] [options]
-# or: swift run -c release Classic [ROM path] [instruction limit] [options]
+.build/release/Macxine [ROM path] [instruction limit] [options]
+# or: swift run -c release Macxine [ROM path] [instruction limit] [options]
 ```
 
 ROMs and disk images are not included; supply your own.
 
 ## App bundle
 
-Run `python3 Tools/build_app.py` to create `.build/MacClassic.app`, signed locally
+Run `python3 Tools/build_app.py` to create `.build/Macxine.app`, signed locally
 with an ad-hoc signature (not notarized for distribution). Double-click it to open
 a window. The same CLI remains available at
-`.build/MacClassic.app/Contents/MacOS/Classic`; all options below still apply.
+`.build/Macxine.app/Contents/MacOS/Macxine`; all options below still apply.
 No ROMs or disk images are copied into the bundle. Bundle preferences are separate
 from those of the unbundled executable, so select your ROM and disk on first launch.
 
@@ -106,20 +106,20 @@ RTC/PRAM and sound. The window runs one emulated frame per host frame.
 
 ```sh
 # Boot to the desktop in a window (read-only disk)
-.build/release/Classic 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 \
+.build/release/Macxine 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 \
     --disk IMG/macos755-classic-v3-scsi.img --display
 
 # Larger experimental monochrome desktop
-.build/release/Classic 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 \
+.build/release/Macxine 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 \
     --disk IMG/macos755-classic-v3-scsi.img --display --resolution 1024x768
 
 # Writable working copy (shut down inside Mac OS before quitting)
 cp -n IMG/macos755-classic-v3-scsi.img IMG/macos755-classic-writable.img
-.build/release/Classic 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 \
+.build/release/Macxine 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 9223372036854775807 \
     --writable-disk IMG/macos755-classic-writable.img --display
 
 # Headless: 160 million instructions, then save the screen
-.build/release/Classic 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 160000000 \
+.build/release/Macxine 'ROM/1990-10 - A49F9914 - Mac Classic.rom' 160000000 \
     --disk IMG/macos755-classic-v3-scsi.img --snapshot /tmp/classic.png
 ```
 
@@ -137,7 +137,7 @@ the Finder with keyboard, mouse and the startup sound.
 
 ```sh
 # The Classic II ROM names the machine; a disk image a universal ROM accepts
-.build/release/Classic 'ROM/1991-10 - 3193670E - Classic II.ROM' \
+.build/release/Macxine 'ROM/1991-10 - 3193670E - Classic II.ROM' \
     --disk IMG/macos755-quadra700.img --display
 ```
 
@@ -187,16 +187,16 @@ the Finder, but compatibility is incomplete.
 
 ```sh
 # Run in a window until you quit (limit defaults to 0 = unlimited with --display)
-.build/release/Classic 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' \
+.build/release/Macxine 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' \
     --machine quadra700 --disk IMG/macos755-quadra700.img --display
 
 # Experimental 1024x768 with thousands of colours as the deepest mode
-.build/release/Classic 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' 0 \
+.build/release/Macxine 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' 0 \
     --machine quadra700 --disk IMG/macos755-quadra700.img --display \
     --resolution 1024x768 --thousands
 
 # Headless benchmark/diagnostic: 150 million instructions, then save the screen
-.build/release/Classic 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' 150000000 \
+.build/release/Macxine 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' 150000000 \
     --machine quadra700 --disk IMG/macos755-quadra700.img --snapshot /tmp/quadra.png
 ```
 
@@ -210,7 +210,7 @@ Apple M4 does. Headless, the same emulated time takes twice the instruction limi
 
 ```sh
 # QuadDoubler in a window
-.build/release/Classic 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' \
+.build/release/Macxine 'ROM/1991-10 - 420DBFF3 - Quadra 700&900 & PB140&170.ROM' \
     --machine quadra700 --disk IMG/macos755-quadra700.img --display --cpu-upgrade
 ```
 

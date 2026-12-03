@@ -1,0 +1,8 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "macxine",
+  "account_id": "de8aa8c61fee13dabcdd934006b20d89",
+  "compatibility_date": "2026-12-02",
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "macxine.xcf.ai", "custom_domain": true }]
+}
