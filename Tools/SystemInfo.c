@@ -13,6 +13,8 @@ extern void dialogItem(void *, int, void *, void *, void *);
 extern void itemText(void *, const U8 *);
 extern int modal(void);
 extern void loop4096(void);
+extern int getBus(void), selectDisk(void), sendCommand(void *, int), readBus(void *);
+extern int completeBus(void *, void *);
 
 #define SAVE " movem.l %d2-%d7/%a2-%a6,-(%sp)\n"
 #define RESTORE " movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n"
@@ -34,6 +36,16 @@ __asm__(
 " subq.l #2,%sp\n move.l %sp,%a0\n clr.l -(%sp)\n move.l %a0,-(%sp)\n .word 0xA991\n moveq #0,%d0\n move.w (%sp)+,%d0\n" RESTORE
 ".global memset\nmemset:\n move.l 4(%sp),%a0\n move.l 8(%sp),%d0\n move.l 12(%sp),%d1\n beq.s 2f\n1:\n move.b %d0,(%a0)+\n subq.l #1,%d1\n bne.s 1b\n2:\n move.l 4(%sp),%d0\n rts\n"
 ".global loop4096\nloop4096:\n move.w #4095,%d1\n moveq #0,%d0\n1:\n addq.l #1,%d0\n dbra %d1,1b\n rts\n"
+".global getBus\ngetBus:\n" SAVE
+" subq.l #2,%sp\n move.w #1,-(%sp)\n .word 0xA815\n move.w (%sp)+,%d0\n ext.l %d0\n" RESTORE
+".global selectDisk\nselectDisk:\n" SAVE
+" subq.l #2,%sp\n clr.w -(%sp)\n move.w #2,-(%sp)\n .word 0xA815\n move.w (%sp)+,%d0\n ext.l %d0\n" RESTORE
+".global sendCommand\nsendCommand:\n move.l 4(%sp),%a0\n move.l 8(%sp),%d0\n" SAVE
+" subq.l #2,%sp\n move.l %a0,-(%sp)\n move.w %d0,-(%sp)\n move.w #3,-(%sp)\n .word 0xA815\n move.w (%sp)+,%d0\n ext.l %d0\n" RESTORE
+".global readBus\nreadBus:\n move.l 4(%sp),%a0\n" SAVE
+" subq.l #2,%sp\n move.l %a0,-(%sp)\n move.w #5,-(%sp)\n .word 0xA815\n move.w (%sp)+,%d0\n ext.l %d0\n" RESTORE
+".global completeBus\ncompleteBus:\n move.l 4(%sp),%a0\n move.l 8(%sp),%a1\n" SAVE
+" subq.l #2,%sp\n move.l %a0,-(%sp)\n move.l %a1,-(%sp)\n move.l #120,-(%sp)\n move.w #4,-(%sp)\n .word 0xA815\n move.w (%sp)+,%d0\n ext.l %d0\n" RESTORE
 );
 
 static int gestalt(U32 selector, U32 *value) {
@@ -135,33 +147,83 @@ static void report(void *dialog) {
     else append(s,"Not reported");
     put(dialog,11,s);
 }
-static U32 tickCount(void) {
-    U32 value;
-    __asm__ volatile("move.l 0x016A,%0" : "=d"(value) : : "memory");
-    return value;
+static U32 longAt(const U8 *p) {
+    return ((U32)p[0]<<24)|((U32)p[1]<<16)|((U32)p[2]<<8)|p[3];
+}
+static void putLong(U8 *p, U32 v) {
+    p[0]=v>>24; p[1]=v>>16; p[2]=v>>8; p[3]=v;
+}
+static int command(U8 *cdb, int size, U8 *buffer, U32 length) {
+    U8 tib[20]={0}; U16 status=0, message=0;
+    int error=getBus();
+    if (error) return error;
+    error=selectDisk();
+    if (error) return error;
+    error=sendCommand(cdb,size);
+    if (!error) {
+        tib[1]=1; putLong(tib+2,(U32)buffer); putLong(tib+6,length); tib[11]=7;
+        error=readBus(tib);
+    }
+    int finish=completeBus(&status,&message);
+    return error ? error : finish ? finish : status ? -36 : 0;
+}
+static int isMacClassicDisk(void) {
+    U8 cdb[6]={0x12,0,0,0,36,0}, reply[36]={0};
+    if (command(cdb,6,reply,36)) return 0;
+    const char *identity="AGENT   MACCLASSIC DISK  ";
+    for (int i=0; i<24; ++i) if (reply[8+i]!=(U8)identity[i]) return 0;
+    return 1;
+}
+static int hostMicros(U32 *value) {
+    U8 cdb[10]={0xC3}, reply[8]={0};
+    if (command(cdb,10,reply,8) || longAt(reply)!=0x4D434C4B) return 0;
+    *value=longAt(reply+4);
+    return 1;
 }
 static void benchmark(void *dialog) {
-    U8 s[256]={0};
-    U32 start=tickCount(), elapsed=0, loops=0;
-    /* Interrupts remain enabled. Bound the work even if the guest tick clock stalls. */
-    do { loop4096(); ++loops; elapsed=tickCount()-start; } while (elapsed<60 && loops<65535);
-    append(s,"Speed:  ");
-    if (elapsed<60) append(s,"Guest tick clock did not advance normally");
-    else {
-        U32 rate=quotient(loops<<12,elapsed)*60;
-        number(s,rate); append(s," loop iterations/sec (not MHz)");
+    U8 s[256]={0}; U32 start, now, elapsed=0, cycles=0;
+    /* Never issue a vendor command to an unidentified physical SCSI disk. */
+    if (!isMacClassicDisk() || !hostMicros(&start)) {
+        append(s,"Speed: Update MacClassic for host-clock timing");
+        put(dialog,12,s);
+        return;
     }
+    append(s,"Speed: Measuring (about 2 real seconds)..."); put(dialog,12,s);
+    if (!hostMicros(&start)) return;
+    do {
+        for (int batch=0; batch<32; ++batch) loop4096();
+        /* Motorola MC68000UM tables 8-5/8-9: ADDQ.L Dn=8 clocks,
+         * DBRA taken=10, expired=14. Count the kernel, not SCSI overhead.
+         * 32 * (4096*8 + 4095*10 + 14) = 2359424 reference clocks.
+         * All CPUs use this same 68000 baseline, NOT native 040 MHz. */
+        cycles+=2359424UL;
+        if (!hostMicros(&now)) {
+            s[0]=0; append(s,"Speed: Host-clock read failed"); put(dialog,12,s); return;
+        }
+        elapsed=now-start; /* Unsigned subtraction handles the 71-minute wrap. */
+    } while (elapsed<2000000UL && cycles<2400000000UL);
+    s[0]=0;
+    if (elapsed<100000UL || elapsed>30000000UL) append(s,"Speed: Timing invalid; please retry");
+    else {
+        U32 hundredths=quotient(cycles,quotient(elapsed,100));
+        U32 whole=quotient(hundredths,100), fraction=hundredths-whole*100;
+        append(s,"Speed: "); number(s,whole); append(s,".");
+        if (fraction<10) append(s,"0");
+        number(s,fraction); append(s," MHz (68000-equivalent)");
+    }
+    put(dialog,7,s);
     put(dialog,12,s);
 }
 void systemInfo(void) {
     void *dialog=openDialog();
     if (!dialog) return;
     report(dialog);
+    benchmark(dialog);
     for (;;) {
         int item=modal();
         if (item==1) break;
         if (item==2) benchmark(dialog);
-        if (item==3) report(dialog);
+        if (item==3) { report(dialog); benchmark(dialog); }
     }
     closeDialog(dialog);
 }

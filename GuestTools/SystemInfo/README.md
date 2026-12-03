@@ -1,59 +1,69 @@
 # System Info (68K)
 
-## Run it
+## Run the updated version
 
-Drag the **System Info** file in this folder into your running guest using Desktop
-Import, then double-click it inside the guest. It is a classic application, not a
-modern macOS `.app` bundle. Its data fork is empty: the executable is in its resource
-fork, and its Finder type is `APPL`.
+1. Shut down the guest normally and quit the old emulator when convenient.
+2. Use the rebuilt `.build/MacClassic.app` in this repository. The new guest
+   stopwatch requires this updated emulator; existing running processes do not
+   acquire the change automatically.
+3. Drag `GuestTools/SystemInfo/System Info` into the guest using Desktop Import.
+   Remove/rename the old guest copy first, since Desktop Import does not overwrite.
+   Alternatively insert `System Info.img` after boot and copy/open the utility.
+4. Open System Info. It measures automatically, taking about two real seconds.
+   Toggle Turbo and click **Measure Speed** again to compare.
 
-Alternatively insert **System Info.img** as a floppy after the guest has booted,
-and open/copy System Info from that disk. The image preserves the resource fork
-and Finder metadata and is the portable distribution artifact tracked in Git.
-A plain file copy through Git or a filesystem that drops resource forks will not
-preserve the native application; rebuild it or use the disk image instead.
+The native file is a classic resource-fork application, not a modern `.app`.
+Git does not preserve its resource fork. The tracked HFS floppy image does;
+rebuild to regenerate the native file.
 
-## Information shown
+## What the MHz number means
 
-- CPU: 68000, 68010, 68020, 68030 or 68040 family.
-- OS-reported FPU and MMU, including no unit, external units and integrated units.
-- Clock in MHz **only when the OS answers the clock selector**. Otherwise the app
-  explicitly says `Not reported by this system`; it does not guess a stock model
-  speed or claim to detect an accelerator's oscillator.
-- Physical RAM, System version, Gestalt machine ID and 24/32-bit addressing.
-- **Measure Speed** runs an integer ADDQ/DBRA loop for approximately 60 guest
-  ticks and displays iterations per second. This is a comparison metric, not MHz.
-  Emulated tick timing and CPU scheduling affect the result.
-- **Refresh Info** queries the OS again; **Quit** closes the application.
+**68000-equivalent MHz** is a narrow integer-loop benchmark, not the emulated
+CPU's physical clock, host CPU frequency, or native 68040-equivalent MHz.
+Every CPU uses the same 68000 baseline, including the 68040. It is not a general
+application-performance rating or a real-hardware calibration.
 
-Source: `Tools/SystemInfo.c:69–136` (information) and `:138–167` (measurement/UI).
-Packaging and 68000 compiler flags: `Tools/build_system_info.py:28–106`.
+The kernel runs 4096 ADDQ.L/DBRA iterations. Motorola's MC68000 User's Manual,
+Ninth Edition, tables 8-5 and 8-9, specifies 8 clocks for ADDQ.L to Dn, 10 for
+a taken DBRA and 14 for its expired counter. Thus each kernel represents
+73,732 reference clocks. Reference clocks divided by elapsed host microseconds
+gives equivalent MHz. Loop setup, OS interrupts, SCSI timing calls and host
+scheduling are included in elapsed time but not reference work, lowering the
+score. Results vary with host load.
 
-## Compatibility and limitations
+Implementation: `Tools/SystemInfo.c`, `benchmark`, `hostMicros`, `loop4096`.
+The read-only SCSI command C3 returns `MCLK` plus a big-endian wrapping 32-bit
+host monotonic microsecond counter (`Sources/MacClassicCore/SCSIDisk.swift`).
+The guest checks the disk's standard INQUIRY identity before using the vendor
+command. It requires a MacClassic disk at SCSI ID 0. A missing timer reports
+that MacClassic needs updating; it does not silently use accelerated guest ticks.
+The counter wraps after about 71 minutes; unsigned subtraction handles a wrap
+within a measurement. Guest disks are not written by the benchmark.
 
-Built with `-m68000`, no floating-point instructions, no privileged MMU probes,
-no writable globals, and one position-independent CODE segment. Intended for
-System 7.0–Mac OS 8.1 on supported 68000–68040 Macs. System 6 is not supported.
-The OS answers can be affected by patches/extensions; this is not a silicon
-identification or FPU execution test, and it does not distinguish every EC/LC SKU.
+CPU, FPU, MMU, RAM, System version, machine ID and addressing remain OS-reported.
+Refresh Info refreshes them and remeasures. A successful measurement replaces
+the old unavailable clock row with the measured score.
 
-Validated on an emulated Macintosh Classic with System 7.5.5 using a headless
-fixture and OCR: 68000, no FPU, no MMU, 4096 KB, machine ID 17, 24-bit addressing.
-That system did not provide a clock value. The display was rendered in memory;
-no host emulator window was opened. The fixture temporarily used the utility as
-the startup shell in a separate disk copy, not in an existing guest image.
-68020/68030/68040 runtime execution and the speed button remain unverified.
+## Validation
 
-## Rebuild on macOS
+- Compiled with `-m68000`, no unresolved symbols or writable globals; resource
+  fork, Finder metadata and HFS image round-trip checks pass.
+- Two headless host-clock tests pass, covering elapsed host time without guest
+  execution, unchanged disk bytes/import state, read-only disks and malformed CDBs.
+- Headless Classic/System 7.5.5 execution displayed **7.64 MHz** when paced at
+  7,833,600 emulated clocks/second and **231.32 MHz** in an unpaced run.
+- Headless Quadra/System 7.5.5 reached the timer and displayed approximately
+  **173.7 MHz** paced and **630.8 MHz** unpaced. An unrelated shutdown-warning
+  dialog obscured part of that fixture's display; only the visible score prefix
+  was read. These are 68000-equivalent scores, not native 040 MHz.
+- These checks used temporary disk copies and direct headless machine runners,
+  not host GUI windows. No existing guest disk was modified. The actual GUI
+  Turbo-toggle interaction and physical 020/030 hardware remain untested.
 
-Requirements: `m68k-elf-gcc`, `m68k-elf-objcopy`, `m68k-elf-nm`,
-`m68k-elf-objdump`, and a Python environment with `machfs` / `macresources`.
-Run that Python interpreter with `Tools/build_system_info.py` from the repository
-root. Optional `--output DIRECTORY` selects another output folder.
+## Build
 
-The script checks for unresolved symbols, writable globals, CODE-segment size,
-resource records, native resource-fork/Finder metadata, and an HFS round trip.
-It does not launch any UI or alter a guest disk.
-
-Interface references: Apple's Universal Interfaces 3.4.1 Dialogs.r and Gestalt.h;
-Toolbox calling conventions from autc04/multiversal's interface definitions.
+Use a Python environment with `machfs`/`macresources` to run
+`Tools/build_system_info.py`. Requires `m68k-elf-gcc` and its binutils.
+`python3 Tools/build_app.py` builds and signs the updated host app without
+launching it. System 7+ is required; the executable uses the 68000 instruction
+set and reports the 68000/010/020/030/040 families.
