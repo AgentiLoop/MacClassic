@@ -104,6 +104,12 @@ returns; this does not certify guest boot success (`Sources/Classic/main.swift`)
 - **VIA:** ports, timers, interrupt flags and external serial shifting. Internal
   shift clocks, timer 2 pulse counting, PB7 timer output, handshake output modes
   and input latches remain unmodelled (`Sources/MacClassicCore/VIA6522.swift:1–10`).
+- **Serial ports:** the Z8530 sends with nothing on either line. The Serial Driver's
+  asynchronous characters and LocalTalk's SDLC frames leave at their baud rate and are
+  lost, and the transmit interrupt reaches the processor: level 2 on the Classic,
+  level 4 on the Quadra 700. Nothing is ever received and the handshake inputs never
+  change. On the Classic, synchronous modes other than BRG-clocked SDLC, Send Abort and
+  local loopback still stop the machine (`Sources/MacClassicCore/SCC8530.swift`).
 - **Floppy:** idle SWIM register state and motor shutdown delay, without attached
   drives or disk transfers (`Sources/MacClassicCore/SWIM.swift:1–25,68–104`). The
   Both machines instead have two floppy drives that bypass the SWIM, a CD-ROM drive

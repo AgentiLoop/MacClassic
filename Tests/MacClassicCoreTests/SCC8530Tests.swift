@@ -102,8 +102,7 @@ private func readSCC(_ scc: inout SCC8530, _ register: UInt8,
 
 @Test func sccActiveOperationsFailWithoutMutation() throws {
     let cases: [(UInt8, UInt8, SCC8530.UnsupportedOperation)] = [
-        (0, 0x18, .command(0x18)), (5, 0x10, .transmit),
-        (8, 0x55, .transfer), (14, 0x10, .loopback)
+        (0, 0x18, .command(0x18)), (14, 0x10, .loopback)
     ]
     for (register, value, error) in cases {
         var scc = SCC8530()
@@ -111,9 +110,17 @@ private func readSCC(_ scc: inout SCC8530, _ register: UInt8,
         let before = scc
         #expect(throws: error) { try scc.writeControl(value, channel: .a) }
         #expect(scc == before)
-        #expect(throws: SCC8530.UnsupportedOperation.transfer) { try scc.writeData(0xAA, channel: .b) }
-        #expect(scc == before)
     }
+    // Of the synchronous modes only BRG-clocked SDLC can send.
+    var synchronous = SCC8530()
+    try configureSCC(&synchronous, 4, 0, channel: .b)
+    let idle = synchronous
+    #expect(throws: SCC8530.UnsupportedOperation.transfer) { try synchronous.writeData(0xAA, channel: .b) }
+    #expect(synchronous == idle)
+    try synchronous.writeControl(8, channel: .b)
+    let selected = synchronous
+    #expect(throws: SCC8530.UnsupportedOperation.transfer) { try synchronous.writeControl(0x55, channel: .b) }
+    #expect(synchronous == selected)
     var scc = SCC8530()
     for command: UInt8 in [0x10, 0x20, 0x28, 0x30, 0x38] {
         try scc.writeControl(command, channel: .a)
@@ -217,7 +224,8 @@ private func sccROM() -> [UInt8] {
     try bus.writeByte(13, at: 0xB00001)
     #expect(try bus.readByte(at: 0x900004) == 0) // data does not consume pointer
     #expect(bus.scc.selectedRegister == 13)
-    #expect(throws: SCC8530.UnsupportedOperation.transfer) { try bus.writeWord(0, at: 0xB00004) }
+    try bus.writeWord(0, at: 0xB00004) // one character for channel B, not two
+    #expect(try bus.readByte(at: 0x900000) & 4 == 0)
     #expect(throws: MacintoshBusError.unmappedRead(0xB00000)) { try bus.readByte(at: 0xB00000) }
     #expect(throws: MacintoshBusError.unmappedWrite(0x900000, 0)) { try bus.writeByte(0, at: 0x900000) }
     bus.resetDevices()
@@ -251,4 +259,172 @@ private func sccROM() -> [UInt8] {
     try configureSCC(&machine.bus.scc, 4, 0x44, channel: .b)
     try machine.reset()
     #expect(machine.bus.scc.configuration(4, channel: .b) == 4)
+}
+
+/// The Serial Driver's settings for 9600 baud, eight data bits, no parity and two stop
+/// bits: x16 clock from the baud rate generator, time constant 10.
+private func asynchronousSCC(_ channel: SCC8530.Channel) throws -> SCC8530 {
+    var scc = SCC8530()
+    for (register, value): (UInt8, UInt8) in [(9, 0x0A), (4, 0x4C), (3, 0xC0), (5, 0x6A),
+                                             (11, 0x50), (12, 10), (13, 0), (14, 1), (1, 2)] {
+        try configureSCC(&scc, register, value, channel: channel)
+    }
+    return scc
+}
+
+@Test func sccAsynchronousCharactersLeaveAtTheBaudRate() throws {
+    var scc = try asynchronousSCC(.a)
+    #expect(try readSCC(&scc, 1) == 7)
+    try scc.writeData(0x41, channel: .a)
+    #expect(scc.readControl(channel: .a) & 4 == 0)
+    #expect(try readSCC(&scc, 1) == 6)
+    #expect(!scc.interruptRequested)
+    // The shifter is free: the character leaves the buffer at once.
+    scc.advance(1)
+    #expect(scc.readControl(channel: .a) & 4 == 4)
+    #expect(scc.interruptRequested)
+    #expect(try readSCC(&scc, 1) == 6)
+    // The next one waits for it: eleven bits of sixteen BRG periods of 2 * (10 + 2)
+    // SCC clocks, each 32/15 of a CPU clock.
+    try scc.writeData(0x42, channel: .a)
+    #expect(!scc.interruptRequested)
+    let character = 11 * 16 * 2 * 12 * 32 / 15
+    scc.advance(character - 2)
+    #expect(scc.readControl(channel: .a) & 4 == 0)
+    #expect(!scc.interruptRequested)
+    scc.advance(2)
+    #expect(scc.readControl(channel: .a) & 4 == 4)
+    #expect(scc.interruptRequested)
+    // A character written over one that is still waiting replaces it.
+    try scc.writeData(0x43, channel: .a)
+    try scc.writeData(0x44, channel: .a)
+    scc.advance(character + 1)
+    #expect(scc.readControl(channel: .a) & 4 == 4)
+    #expect(try readSCC(&scc, 1) == 6)
+    scc.advance(character)
+    #expect(try readSCC(&scc, 1) == 7)
+    // A break holds a line that nothing listens to; characters keep their timing.
+    try configureSCC(&scc, 5, 0x7A)
+    #expect(scc.configuration(5, channel: .a) == 0x7A)
+    try scc.writeData(0x46, channel: .a)
+    scc.advance(1)
+    #expect(scc.readControl(channel: .a) & 4 == 4)
+    // Nothing leaves while the transmitter is off or has no clock.
+    for (register, value): (UInt8, UInt8) in [(5, 0x62), (14, 0), (11, 0x08)] {
+        var stalled = try asynchronousSCC(.a)
+        try configureSCC(&stalled, register, value)
+        try stalled.writeData(0x45, channel: .a)
+        stalled.advance(10 * character)
+        #expect(stalled.readControl(channel: .a) & 4 == 0)
+        #expect(!stalled.interruptRequested)
+    }
+}
+
+@Test func sccTransmitInterruptStatusAndAcknowledgement() throws {
+    for channel: SCC8530.Channel in [.a, .b] {
+        var scc = try asynchronousSCC(channel)
+        #expect(try readSCC(&scc, 2, channel: .b) == 6)
+        #expect(try readSCC(&scc, 3) == 0)
+        try scc.writeData(0x41, channel: channel)
+        scc.advance(1)
+        #expect(scc.interruptRequested)
+        // Channel B's RR2 names the source; RR3 exists in channel A only.
+        #expect(try readSCC(&scc, 2, channel: .b) == (channel == .a ? 8 : 0))
+        #expect(try readSCC(&scc, 3) == (channel == .a ? 0x10 : 2))
+        #expect(try readSCC(&scc, 3, channel: .b) == 0)
+        #expect(try readSCC(&scc, 2) == 0)
+        // Status High moves it to bits 6-4, reversed.
+        try configureSCC(&scc, 9, 0x1A, channel: channel)
+        #expect(try readSCC(&scc, 2, channel: .b) == (channel == .a ? 0x10 : 0))
+        // Without the master enable the request stays inside the chip.
+        try configureSCC(&scc, 9, 0x02, channel: channel)
+        #expect(!scc.interruptRequested)
+        #expect(try readSCC(&scc, 3) != 0)
+        try configureSCC(&scc, 9, 0x0A, channel: channel)
+        #expect(scc.interruptRequested)
+        // Reset Tx Int Pending answers it, with no more to send.
+        try scc.writeControl(0x28, channel: channel)
+        #expect(!scc.interruptRequested)
+        #expect(try readSCC(&scc, 2, channel: .b) == 6)
+        #expect(try readSCC(&scc, 3) == 0)
+        // So does turning the transmit interrupt off, and a channel reset.
+        for (register, value): (UInt8, UInt8) in [(1, 0), (9, channel == .a ? 0x8A : 0x4A)] {
+            var other = try asynchronousSCC(channel)
+            try other.writeData(0x41, channel: channel)
+            other.advance(1)
+            #expect(other.interruptRequested)
+            try configureSCC(&other, register, value, channel: channel)
+            #expect(!other.interruptRequested)
+            #expect(try readSCC(&other, 3) == 0)
+        }
+        // With its interrupt off the transmitter still sends, and asks for nothing.
+        var polled = try asynchronousSCC(channel)
+        try configureSCC(&polled, 1, 0, channel: channel)
+        try polled.writeData(0x41, channel: channel)
+        polled.advance(1)
+        #expect(polled.readControl(channel: channel) & 4 == 4)
+        #expect(!polled.interruptRequested)
+    }
+    // Channel A's transmitter comes before channel B's.
+    var both = try asynchronousSCC(.a)
+    for (register, value): (UInt8, UInt8) in [(4, 0x4C), (5, 0x6A), (11, 0x50), (12, 10), (14, 1), (1, 2)] {
+        try configureSCC(&both, register, value, channel: .b)
+    }
+    try both.writeData(1, channel: .a)
+    try both.writeData(2, channel: .b)
+    both.advance(1)
+    #expect(try readSCC(&both, 3) == 0x12)
+    #expect(try readSCC(&both, 2, channel: .b) == 8)
+    try both.writeControl(0x28, channel: .a)
+    #expect(try readSCC(&both, 2, channel: .b) == 0)
+    #expect(both.interruptRequested)
+}
+
+/// A ROM that stops with interrupts enabled at $100; the handler at $200 loads its
+/// level into D7 and stops again.
+private func interruptROM(size: Int, base: UInt32, level: UInt16) -> [UInt8] {
+    var bytes = [UInt8](repeating: 0, count: size)
+    func put(_ words: [UInt16], at offset: Int) {
+        for (index, word) in words.enumerated() {
+            bytes[offset + index * 2] = UInt8(word >> 8)
+            bytes[offset + index * 2 + 1] = UInt8(truncatingIfNeeded: word)
+        }
+    }
+    put([0, 0x2000, UInt16(base >> 16), 0x0100], at: 0)
+    put([0x4E72, 0x2000], at: 0x100)
+    put([0x7E00 | level, 0x4E72, 0x2700], at: 0x200)
+    return bytes
+}
+
+@Test func sccTransmitInterruptWakesTheClassicAtLevel2() throws {
+    var machine = try MacintoshClassic(rom: interruptROM(size: MacintoshBus.romSize, base: 0x40_0000, level: 2))
+    try machine.bus.writeLong(0x40_0200, at: 26 * 4)
+    try machine.step()
+    #expect(machine.cpu.isStopped)
+    machine.bus.scc = try asynchronousSCC(.a)
+    try machine.step()
+    #expect(machine.cpu.isStopped)
+    try machine.bus.scc.writeData(0x41, channel: .a)
+    try machine.step()
+    #expect(machine.cpu.programCounter == 0x40_0200)
+    #expect(machine.cpu.statusRegister & 0x0700 == 0x0200)
+    try machine.step()
+    #expect(machine.cpu[data: 7] == 2)
+}
+
+@Test func sccTransmitInterruptWakesTheQuadraAtLevel4() throws {
+    var machine = try Quadra700(rom: interruptROM(size: Quadra700Bus.romSize, base: 0x4000_0000, level: 4))
+    try machine.step()
+    #expect(machine.cpu.isStopped)
+    try machine.bus.writeLong(0x4000_0200, at: 28 * 4)
+    machine.bus.scc = try asynchronousSCC(.b)
+    try machine.run(instructions: 100)
+    #expect(machine.cpu.isStopped)
+    try machine.bus.scc.writeData(0x41, channel: .b)
+    // The SCC advances with the VIAs, every 25 instructions.
+    for _ in 0..<25 where machine.cpu.isStopped { try machine.step() }
+    #expect(machine.cpu.programCounter == 0x4000_0200)
+    #expect(machine.cpu.statusRegister & 0x0700 == 0x0400)
+    try machine.step()
+    #expect(machine.cpu[data: 7] == 4)
 }

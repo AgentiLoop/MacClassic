@@ -75,7 +75,8 @@ public struct MacintoshClassic {
 
     /// Executes one instruction (or, while stopped, lets `stoppedStepClocks` pass),
     /// advances the devices by the time taken and presents pending interrupts.
-    /// The VIA interrupts at level 1 (MAME mac_via_irq). Returns the CPU clocks used.
+    /// The VIA interrupts at level 1 (MAME mac_via_irq) and the SCC at level 2.
+    /// Returns the CPU clocks used.
     @discardableResult
     public mutating func step() throws -> Int {
         var clocks: Int
@@ -86,7 +87,7 @@ public struct MacintoshClassic {
             executedInstructions += 1
         }
         advance(clocks)
-        let interruptLevel = bus.scsi.interruptRequested && bus.scsiInterruptEnabled
+        let interruptLevel = bus.scc.interruptRequested || bus.scsi.interruptRequested && bus.scsiInterruptEnabled
             ? 2 : (bus.via.interruptRequested ? 1 : 0)
         if interruptLevel != 0, try cpu.interrupt(level: interruptLevel, memory: &bus) {
             advance(MC68000.interruptClocks)
