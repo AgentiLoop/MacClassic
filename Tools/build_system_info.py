@@ -39,8 +39,8 @@ def resources(code):
         top = 10 + index * 22
         items.append(item((top, 16, top + 20, 466), 0x88, label))
     items.append(item((212, 16, 248, 466), 0x88,
-                      "OS-reported hardware; extensions may override it.\r"
-                      "Speed test uses guest ticks, not a hardware MHz probe."))
+                      "68000-equivalent loop speed, not native CPU MHz.\r"
+                      "Host-timed: compare normal and Turbo with Measure Speed."))
     dialog = struct.pack(">4hhBBBxIh", 40, 16, 330, 496, 1, 1, 0, 0, 0, 128)
     dialog += pstring("System Info")
     dialog += bytes(len(dialog) % 2)
