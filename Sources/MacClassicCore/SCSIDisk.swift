@@ -18,6 +18,8 @@ public struct SCSIDisk: Equatable, Sendable {
     private var senseKey: UInt8 = 0
     private var senseCode: UInt8 = 0
     public let writable: Bool
+    /// Nominal CPU configuration supplied by the owning machine, not measured throughput.
+    public internal(set) var configuredCPUClockHz: UInt32 = 0
     public let desktopTransfer = DesktopTransfer()
     public var blockCount: Int { image.count / 512 }
     public private(set) var commandCount = 0
@@ -115,6 +117,12 @@ public struct SCSIDisk: Equatable, Sendable {
             return response.status == 0 ? response : failure(5, 0x24)
         }
         switch opcode {
+        case 0xC4: // System Info: configured CPU clock; zero means not supplied.
+            guard cdb.dropFirst().allSatisfy({ $0 == 0 }) else { return failure(5, 0x24) }
+            let hz = configuredCPUClockHz
+            return Response(data: Array("MCPU".utf8) + [UInt8(hz >> 24),
+                UInt8(truncatingIfNeeded: hz >> 16), UInt8(truncatingIfNeeded: hz >> 8),
+                UInt8(truncatingIfNeeded: hz)])
         case 0xC3: // System Info: read-only host monotonic microseconds, independent of guest speed.
             guard cdb.dropFirst().allSatisfy({ $0 == 0 }) else { return failure(5, 0x24) }
             let micros = UInt32(truncatingIfNeeded: DispatchTime.now().uptimeNanoseconds / 1_000)
