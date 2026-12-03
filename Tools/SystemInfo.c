@@ -121,6 +121,7 @@ static void report(void *dialog) {
     named(dialog,6,"MMU:  ",0x6D6D7520,2);
     append(s,"Clock:  ");
     if (configuredClock(&v)) {
+        if (v==7833600) v=8000000;
         U32 whole=quotient(v,1000000), fraction=quotient(v-whole*1000000,1000);
         number(s,whole);
         if (fraction) {
