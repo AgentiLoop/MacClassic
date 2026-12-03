@@ -103,7 +103,11 @@ extension MacintoshClassicII: MediaMachine {
         set { bus.scsi.cdrom = newValue }
     }
     public func hardDisk(id: Int) -> SCSIDisk? { bus.scsi.targets[id] }
-    public mutating func attachHardDisk(_ disk: SCSIDisk, id: Int) { bus.scsi.attach(disk, id: id) }
+    public mutating func attachHardDisk(_ disk: SCSIDisk, id: Int) {
+        var disk = disk
+        disk.configuredCPUClockHz = 16_000_000
+        bus.scsi.attach(disk, id: id)
+    }
     public mutating func detachHardDisk(id: Int) -> SCSIDisk? { bus.scsi.detach(id: id) }
 }
 
