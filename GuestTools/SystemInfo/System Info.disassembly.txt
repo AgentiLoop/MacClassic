@@ -1,0 +1,1286 @@
+
+/var/folders/9j/56n25wvx4ll3yq5s58tj83_80000gn/T/system-info-dwqkply0/app.elf:     file format elf32-m68k
+
+
+Disassembly of section .text:
+
+00000000 <_start>:
+   0:	4fef ff00      	lea %sp@(-256),%sp
+   4:	486f 00fc      	pea %sp@(252)
+   8:	a86e           	.short 0xa86e
+   a:	a8fe           	.short 0xa8fe
+   c:	a912           	.short 0xa912
+   e:	a930           	.short 0xa930
+  10:	a9cc           	.short 0xa9cc
+  12:	42a7           	clrl %sp@-
+  14:	a97b           	.short 0xa97b
+  16:	a850           	.short 0xa850
+  18:	6100 0a80      	bsrw a9a <systemInfo>
+  1c:	a9f4           	.short 0xa9f4
+	...
+
+00000020 <openDialog>:
+  20:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+  24:	598f           	subql #4,%sp
+  26:	3f3c 0080      	movew #128,%sp@-
+  2a:	42a7           	clrl %sp@-
+  2c:	2f3c ffff ffff 	movel #-1,%sp@-
+  32:	a97c           	.short 0xa97c
+  34:	201f           	movel %sp@+,%d0
+  36:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+  3a:	4e75           	rts
+
+0000003c <closeDialog>:
+  3c:	206f 0004      	moveal %sp@(4),%a0
+  40:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+  44:	2f08           	movel %a0,%sp@-
+  46:	a983           	.short 0xa983
+  48:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+  4c:	4e75           	rts
+
+0000004e <dialogItem>:
+  4e:	204f           	moveal %sp,%a0
+  50:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+  54:	2f28 0004      	movel %a0@(4),%sp@-
+  58:	3f28 000a      	movew %a0@(10),%sp@-
+  5c:	2f28 000c      	movel %a0@(12),%sp@-
+  60:	2f28 0010      	movel %a0@(16),%sp@-
+  64:	2f28 0014      	movel %a0@(20),%sp@-
+  68:	a98d           	.short 0xa98d
+  6a:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+  6e:	4e75           	rts
+
+00000070 <itemText>:
+  70:	206f 0004      	moveal %sp@(4),%a0
+  74:	226f 0008      	moveal %sp@(8),%a1
+  78:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+  7c:	2f08           	movel %a0,%sp@-
+  7e:	2f09           	movel %a1,%sp@-
+  80:	a98f           	.short 0xa98f
+  82:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+  86:	4e75           	rts
+
+00000088 <modal>:
+  88:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+  8c:	558f           	subql #2,%sp
+  8e:	204f           	moveal %sp,%a0
+  90:	42a7           	clrl %sp@-
+  92:	2f08           	movel %a0,%sp@-
+  94:	a991           	.short 0xa991
+  96:	7000           	moveq #0,%d0
+  98:	301f           	movew %sp@+,%d0
+  9a:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+  9e:	4e75           	rts
+
+000000a0 <memset>:
+  a0:	206f 0004      	moveal %sp@(4),%a0
+  a4:	202f 0008      	movel %sp@(8),%d0
+  a8:	222f 000c      	movel %sp@(12),%d1
+  ac:	6706           	beqs b4 <memset+0x14>
+  ae:	10c0           	moveb %d0,%a0@+
+  b0:	5381           	subql #1,%d1
+  b2:	66fa           	bnes ae <memset+0xe>
+  b4:	202f 0004      	movel %sp@(4),%d0
+  b8:	4e75           	rts
+
+000000ba <loop4096>:
+  ba:	323c 0fff      	movew #4095,%d1
+  be:	7000           	moveq #0,%d0
+  c0:	5280           	addql #1,%d0
+  c2:	51c9 fffc      	dbf %d1,c0 <loop4096+0x6>
+  c6:	4e75           	rts
+
+000000c8 <getBus>:
+  c8:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+  cc:	558f           	subql #2,%sp
+  ce:	3f3c 0001      	movew #1,%sp@-
+  d2:	a815           	.short 0xa815
+  d4:	301f           	movew %sp@+,%d0
+  d6:	48c0           	extl %d0
+  d8:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+  dc:	4e75           	rts
+
+000000de <selectDisk>:
+  de:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+  e2:	558f           	subql #2,%sp
+  e4:	4267           	clrw %sp@-
+  e6:	3f3c 0002      	movew #2,%sp@-
+  ea:	a815           	.short 0xa815
+  ec:	301f           	movew %sp@+,%d0
+  ee:	48c0           	extl %d0
+  f0:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+  f4:	4e75           	rts
+
+000000f6 <sendCommand>:
+  f6:	206f 0004      	moveal %sp@(4),%a0
+  fa:	202f 0008      	movel %sp@(8),%d0
+  fe:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+ 102:	558f           	subql #2,%sp
+ 104:	2f08           	movel %a0,%sp@-
+ 106:	3f00           	movew %d0,%sp@-
+ 108:	3f3c 0003      	movew #3,%sp@-
+ 10c:	a815           	.short 0xa815
+ 10e:	301f           	movew %sp@+,%d0
+ 110:	48c0           	extl %d0
+ 112:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+ 116:	4e75           	rts
+
+00000118 <readBus>:
+ 118:	206f 0004      	moveal %sp@(4),%a0
+ 11c:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+ 120:	558f           	subql #2,%sp
+ 122:	2f08           	movel %a0,%sp@-
+ 124:	3f3c 0005      	movew #5,%sp@-
+ 128:	a815           	.short 0xa815
+ 12a:	301f           	movew %sp@+,%d0
+ 12c:	48c0           	extl %d0
+ 12e:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+ 132:	4e75           	rts
+
+00000134 <completeBus>:
+ 134:	206f 0004      	moveal %sp@(4),%a0
+ 138:	226f 0008      	moveal %sp@(8),%a1
+ 13c:	48e7 3f3e      	moveml %d2-%d7/%a2-%fp,%sp@-
+ 140:	558f           	subql #2,%sp
+ 142:	2f08           	movel %a0,%sp@-
+ 144:	2f09           	movel %a1,%sp@-
+ 146:	2f3c 0000 0078 	movel #120,%sp@-
+ 14c:	3f3c 0004      	movew #4,%sp@-
+ 150:	a815           	.short 0xa815
+ 152:	301f           	movew %sp@+,%d0
+ 154:	48c0           	extl %d0
+ 156:	4cdf 7cfc      	moveml %sp@+,%d2-%d7/%a2-%fp
+ 15a:	4e75           	rts
+
+0000015c <quotient>:
+ 15c:	48e7 3800      	moveml %d2-%d4,%sp@-
+ 160:	701f           	moveq #31,%d0
+ 162:	7200           	moveq #0,%d1
+ 164:	91c8           	subal %a0,%a0
+ 166:	d281           	addl %d1,%d1
+ 168:	262f 0010      	movel %sp@(16),%d3
+ 16c:	e0ab           	lsrl %d0,%d3
+ 16e:	0283 0000 0001 	andil #1,%d3
+ 174:	8283           	orl %d3,%d1
+ 176:	b2af 0014      	cmpl %sp@(20),%d1
+ 17a:	650e           	bcss 18a <quotient+0x2e>
+ 17c:	92af 0014      	subl %sp@(20),%d1
+ 180:	7601           	moveq #1,%d3
+ 182:	e1ab           	lsll %d0,%d3
+ 184:	2808           	movel %a0,%d4
+ 186:	8883           	orl %d3,%d4
+ 188:	2044           	moveal %d4,%a0
+ 18a:	51c8 ffda      	dbf %d0,166 <quotient+0xa>
+ 18e:	4240           	clrw %d0
+ 190:	5380           	subql #1,%d0
+ 192:	64d2           	bccs 166 <quotient+0xa>
+ 194:	2008           	movel %a0,%d0
+ 196:	4cdf 001c      	moveml %sp@+,%d2-%d4
+ 19a:	4e75           	rts
+
+0000019c <append>:
+ 19c:	206f 0004      	moveal %sp@(4),%a0
+ 1a0:	226f 0008      	moveal %sp@(8),%a1
+ 1a4:	4a11           	tstb %a1@
+ 1a6:	6708           	beqs 1b0 <append+0x14>
+ 1a8:	1010           	moveb %a0@,%d0
+ 1aa:	0c00 fffd      	cmpib #-3,%d0
+ 1ae:	6302           	blss 1b2 <append+0x16>
+ 1b0:	4e75           	rts
+ 1b2:	5200           	addqb #1,%d0
+ 1b4:	1080           	moveb %d0,%a0@
+ 1b6:	0280 0000 00ff 	andil #255,%d0
+ 1bc:	1199 0800      	moveb %a1@+,%a0@(0,%d0:l)
+ 1c0:	60e2           	bras 1a4 <append+0x8>
+
+000001c2 <number>:
+ 1c2:	4fef fff4      	lea %sp@(-12),%sp
+ 1c6:	48e7 303a      	moveml %d2-%d3/%a2-%a4/%fp,%sp@-
+ 1ca:	246f 0028      	moveal %sp@(40),%a2
+ 1ce:	202f 002c      	movel %sp@(44),%d0
+ 1d2:	49ef 0019      	lea %sp@(25),%a4
+ 1d6:	7400           	moveq #0,%d2
+ 1d8:	2c4c           	moveal %a4,%fp
+ 1da:	47fa ff80      	lea %pc@(15c <quotient>),%a3
+ 1de:	2600           	movel %d0,%d3
+ 1e0:	4878 000a      	pea a <_start+0xa>
+ 1e4:	2f00           	movel %d0,%sp@-
+ 1e6:	4e93           	jsr %a3@
+ 1e8:	508f           	addql #8,%sp
+ 1ea:	5282           	addql #1,%d2
+ 1ec:	0603 0030      	addib #48,%d3
+ 1f0:	1200           	moveb %d0,%d1
+ 1f2:	d200           	addb %d0,%d1
+ 1f4:	d201           	addb %d1,%d1
+ 1f6:	d200           	addb %d0,%d1
+ 1f8:	d201           	addb %d1,%d1
+ 1fa:	9601           	subb %d1,%d3
+ 1fc:	18c3           	moveb %d3,%a4@+
+ 1fe:	4a80           	tstl %d0
+ 200:	66dc           	bnes 1de <number+0x1c>
+ 202:	1012           	moveb %a2@,%d0
+ 204:	0c00 fffd      	cmpib #-3,%d0
+ 208:	6216           	bhis 220 <number+0x5e>
+ 20a:	5200           	addqb #1,%d0
+ 20c:	1480           	moveb %d0,%a2@
+ 20e:	5382           	subql #1,%d2
+ 210:	0280 0000 00ff 	andil #255,%d0
+ 216:	15b6 2800 0800 	moveb %fp@(0,%d2:l),%a2@(0,%d0:l)
+ 21c:	4a82           	tstl %d2
+ 21e:	66e2           	bnes 202 <number+0x40>
+ 220:	4cdf 5c0c      	moveml %sp@+,%d2-%d3/%a2-%a4/%fp
+ 224:	4fef 000c      	lea %sp@(12),%sp
+ 228:	4e75           	rts
+
+0000022a <put>:
+ 22a:	4e56 fff0      	linkw %fp,#-16
+ 22e:	486e fff8      	pea %fp@(-8)
+ 232:	486e fff4      	pea %fp@(-12)
+ 236:	486e fff2      	pea %fp@(-14)
+ 23a:	2f2e 000c      	movel %fp@(12),%sp@-
+ 23e:	2f2e 0008      	movel %fp@(8),%sp@-
+ 242:	41fa fe0a      	lea %pc@(4e <dialogItem>),%a0
+ 246:	4e90           	jsr %a0@
+ 248:	2f2e 0010      	movel %fp@(16),%sp@-
+ 24c:	2f2e fff4      	movel %fp@(-12),%sp@-
+ 250:	41fa fe1e      	lea %pc@(70 <itemText>),%a0
+ 254:	4e90           	jsr %a0@
+ 256:	4fef 001c      	lea %sp@(28),%sp
+ 25a:	4e5e           	unlk %fp
+ 25c:	4e75           	rts
+
+0000025e <command>:
+ 25e:	4e56 ffe4      	linkw %fp,#-28
+ 262:	2f0a           	movel %a2,%sp@-
+ 264:	2f02           	movel %d2,%sp@-
+ 266:	242e 0010      	movel %fp@(16),%d2
+ 26a:	45ee ffec      	lea %fp@(-20),%a2
+ 26e:	4878 0014      	pea 14 <_start+0x14>
+ 272:	42a7           	clrl %sp@-
+ 274:	2f0a           	movel %a2,%sp@-
+ 276:	41fa fe28      	lea %pc@(a0 <memset>),%a0
+ 27a:	4e90           	jsr %a0@
+ 27c:	426e ffe8      	clrw %fp@(-24)
+ 280:	426e ffea      	clrw %fp@(-22)
+ 284:	41fa fe42      	lea %pc@(c8 <getBus>),%a0
+ 288:	4e90           	jsr %a0@
+ 28a:	4fef 000c      	lea %sp@(12),%sp
+ 28e:	4a80           	tstl %d0
+ 290:	6600 0094      	bnew 326 <command+0xc8>
+ 294:	41fa fe48      	lea %pc@(de <selectDisk>),%a0
+ 298:	4e90           	jsr %a0@
+ 29a:	4a80           	tstl %d0
+ 29c:	6600 0088      	bnew 326 <command+0xc8>
+ 2a0:	2f2e 000c      	movel %fp@(12),%sp@-
+ 2a4:	2f2e 0008      	movel %fp@(8),%sp@-
+ 2a8:	41fa fe4c      	lea %pc@(f6 <sendCommand>),%a0
+ 2ac:	4e90           	jsr %a0@
+ 2ae:	2d40 ffe4      	movel %d0,%fp@(-28)
+ 2b2:	508f           	addql #8,%sp
+ 2b4:	664e           	bnes 304 <command+0xa6>
+ 2b6:	1d7c 0001 ffed 	moveb #1,%fp@(-19)
+ 2bc:	2002           	movel %d2,%d0
+ 2be:	4240           	clrw %d0
+ 2c0:	4840           	swap %d0
+ 2c2:	e048           	lsrw #8,%d0
+ 2c4:	1d40 ffee      	moveb %d0,%fp@(-18)
+ 2c8:	2002           	movel %d2,%d0
+ 2ca:	4240           	clrw %d0
+ 2cc:	4840           	swap %d0
+ 2ce:	1d40 ffef      	moveb %d0,%fp@(-17)
+ 2d2:	2002           	movel %d2,%d0
+ 2d4:	e088           	lsrl #8,%d0
+ 2d6:	1d40 fff0      	moveb %d0,%fp@(-16)
+ 2da:	1d42 fff1      	moveb %d2,%fp@(-15)
+ 2de:	422e fff2      	clrb %fp@(-14)
+ 2e2:	422e fff3      	clrb %fp@(-13)
+ 2e6:	422e fff4      	clrb %fp@(-12)
+ 2ea:	1d6e 0017 fff5 	moveb %fp@(23),%fp@(-11)
+ 2f0:	1d7c 0007 fff7 	moveb #7,%fp@(-9)
+ 2f6:	2f0a           	movel %a2,%sp@-
+ 2f8:	41fa fe1e      	lea %pc@(118 <readBus>),%a0
+ 2fc:	4e90           	jsr %a0@
+ 2fe:	2d40 ffe4      	movel %d0,%fp@(-28)
+ 302:	588f           	addql #4,%sp
+ 304:	486e ffea      	pea %fp@(-22)
+ 308:	486e ffe8      	pea %fp@(-24)
+ 30c:	41fa fe26      	lea %pc@(134 <completeBus>),%a0
+ 310:	4e90           	jsr %a0@
+ 312:	508f           	addql #8,%sp
+ 314:	4aae ffe4      	tstl %fp@(-28)
+ 318:	6618           	bnes 332 <command+0xd4>
+ 31a:	4a80           	tstl %d0
+ 31c:	6608           	bnes 326 <command+0xc8>
+ 31e:	4a6e ffe8      	tstw %fp@(-24)
+ 322:	6702           	beqs 326 <command+0xc8>
+ 324:	70dc           	moveq #-36,%d0
+ 326:	242e ffdc      	movel %fp@(-36),%d2
+ 32a:	246e ffe0      	moveal %fp@(-32),%a2
+ 32e:	4e5e           	unlk %fp
+ 330:	4e75           	rts
+ 332:	202e ffe4      	movel %fp@(-28),%d0
+ 336:	60ee           	bras 326 <command+0xc8>
+
+00000338 <isMacClassicDisk>:
+ 338:	4e56 ffd4      	linkw %fp,#-44
+ 33c:	2f02           	movel %d2,%sp@-
+ 33e:	2d7c 1200 0000 	movel #301989888,%fp@(-42)
+ 344:	ffd6 
+ 346:	3d7c 2400 ffda 	movew #9216,%fp@(-38)
+ 34c:	4878 0024      	pea 24 <openDialog+0x4>
+ 350:	42a7           	clrl %sp@-
+ 352:	486e ffdc      	pea %fp@(-36)
+ 356:	41fa fd48      	lea %pc@(a0 <memset>),%a0
+ 35a:	4e90           	jsr %a0@
+ 35c:	4878 0024      	pea 24 <openDialog+0x4>
+ 360:	486e ffdc      	pea %fp@(-36)
+ 364:	4878 0006      	pea 6 <_start+0x6>
+ 368:	486e ffd6      	pea %fp@(-42)
+ 36c:	41fa fef0      	lea %pc@(25e <command>),%a0
+ 370:	4e90           	jsr %a0@
+ 372:	4fef 001c      	lea %sp@(28),%sp
+ 376:	4a80           	tstl %d0
+ 378:	6622           	bnes 39c <isMacClassicDisk+0x64>
+ 37a:	7200           	moveq #0,%d1
+ 37c:	41fa 0776      	lea %pc@(af4 <systemInfo+0x5a>),%a0
+ 380:	1436 18e4      	moveb %fp@(ffffffffffffffe4,%d1:l),%d2
+ 384:	b430 1800      	cmpb %a0@(0,%d1:l),%d2
+ 388:	660a           	bnes 394 <isMacClassicDisk+0x5c>
+ 38a:	5281           	addql #1,%d1
+ 38c:	7418           	moveq #24,%d2
+ 38e:	b481           	cmpl %d1,%d2
+ 390:	66ee           	bnes 380 <isMacClassicDisk+0x48>
+ 392:	7001           	moveq #1,%d0
+ 394:	242e ffd0      	movel %fp@(-48),%d2
+ 398:	4e5e           	unlk %fp
+ 39a:	4e75           	rts
+ 39c:	7000           	moveq #0,%d0
+ 39e:	60f4           	bras 394 <isMacClassicDisk+0x5c>
+
+000003a0 <named>:
+ 3a0:	4fef ff00      	lea %sp@(-256),%sp
+ 3a4:	48e7 2022      	moveml %d2/%a2/%fp,%sp@-
+ 3a8:	740c           	moveq #12,%d2
+ 3aa:	d48f           	addl %sp,%d2
+ 3ac:	4878 0100      	pea 100 <sendCommand+0xa>
+ 3b0:	42a7           	clrl %sp@-
+ 3b2:	2f02           	movel %d2,%sp@-
+ 3b4:	41fa fcea      	lea %pc@(a0 <memset>),%a0
+ 3b8:	4e90           	jsr %a0@
+ 3ba:	2f2f 0124      	movel %sp@(292),%sp@-
+ 3be:	2f02           	movel %d2,%sp@-
+ 3c0:	45fa fdda      	lea %pc@(19c <append>),%a2
+ 3c4:	4e92           	jsr %a2@
+ 3c6:	202f 0130      	movel %sp@(304),%d0
+ 3ca:	a1ad           	.short 0xa1ad
+ 3cc:	2c48           	moveal %a0,%fp
+ 3ce:	4fef 0014      	lea %sp@(20),%sp
+ 3d2:	224a           	moveal %a2,%a1
+ 3d4:	4a40           	tstw %d0
+ 3d6:	6728           	beqs 400 <named+0x60>
+ 3d8:	487a 0824      	pea %pc@(bfe <systemInfo+0x164>)
+ 3dc:	2f02           	movel %d2,%sp@-
+ 3de:	4e92           	jsr %a2@
+ 3e0:	508f           	addql #8,%sp
+ 3e2:	2f02           	movel %d2,%sp@-
+ 3e4:	2f2f 0118      	movel %sp@(280),%sp@-
+ 3e8:	2f2f 0118      	movel %sp@(280),%sp@-
+ 3ec:	41fa fe3c      	lea %pc@(22a <put>),%a0
+ 3f0:	4e90           	jsr %a0@
+ 3f2:	4fef 000c      	lea %sp@(12),%sp
+ 3f6:	4cdf 4404      	moveml %sp@+,%d2/%a2/%fp
+ 3fa:	4fef 0100      	lea %sp@(256),%sp
+ 3fe:	4e75           	rts
+ 400:	4aaf 0120      	tstl %sp@(288)
+ 404:	6644           	bnes 44a <named+0xaa>
+ 406:	7003           	moveq #3,%d0
+ 408:	b088           	cmpl %a0,%d0
+ 40a:	6700 009a      	beqw 4a6 <named+0x106>
+ 40e:	6528           	bcss 438 <named+0x98>
+ 410:	7001           	moveq #1,%d0
+ 412:	b088           	cmpl %a0,%d0
+ 414:	6700 0096      	beqw 4ac <named+0x10c>
+ 418:	7002           	moveq #2,%d0
+ 41a:	b088           	cmpl %a0,%d0
+ 41c:	6700 0094      	beqw 4b2 <named+0x112>
+ 420:	487a 07e9      	pea %pc@(c0b <systemInfo+0x171>)
+ 424:	2f02           	movel %d2,%sp@-
+ 426:	4e91           	jsr %a1@
+ 428:	2f0e           	movel %fp,%sp@-
+ 42a:	2f02           	movel %d2,%sp@-
+ 42c:	41fa fd94      	lea %pc@(1c2 <number>),%a0
+ 430:	4e90           	jsr %a0@
+ 432:	4fef 0010      	lea %sp@(16),%sp
+ 436:	60aa           	bras 3e2 <named+0x42>
+ 438:	7004           	moveq #4,%d0
+ 43a:	b088           	cmpl %a0,%d0
+ 43c:	677a           	beqs 4b8 <named+0x118>
+ 43e:	7005           	moveq #5,%d0
+ 440:	b088           	cmpl %a0,%d0
+ 442:	66dc           	bnes 420 <named+0x80>
+ 444:	41fa 0743      	lea %pc@(b89 <systemInfo+0xef>),%a0
+ 448:	6040           	bras 48a <named+0xea>
+ 44a:	7001           	moveq #1,%d0
+ 44c:	b0af 0120      	cmpl %sp@(288),%d0
+ 450:	6620           	bnes 472 <named+0xd2>
+ 452:	7002           	moveq #2,%d0
+ 454:	b088           	cmpl %a0,%d0
+ 456:	6766           	beqs 4be <named+0x11e>
+ 458:	650c           	bcss 466 <named+0xc6>
+ 45a:	b0fc 0000      	cmpaw #0,%a0
+ 45e:	6664           	bnes 4c4 <named+0x124>
+ 460:	41fa 06ac      	lea %pc@(b0e <systemInfo+0x74>),%a0
+ 464:	6024           	bras 48a <named+0xea>
+ 466:	7003           	moveq #3,%d0
+ 468:	b088           	cmpl %a0,%d0
+ 46a:	66b4           	bnes 420 <named+0x80>
+ 46c:	41fa 06db      	lea %pc@(b49 <systemInfo+0xaf>),%a0
+ 470:	6018           	bras 48a <named+0xea>
+ 472:	7003           	moveq #3,%d0
+ 474:	b088           	cmpl %a0,%d0
+ 476:	6752           	beqs 4ca <named+0x12a>
+ 478:	651a           	bcss 494 <named+0xf4>
+ 47a:	7001           	moveq #1,%d0
+ 47c:	b088           	cmpl %a0,%d0
+ 47e:	6750           	beqs 4d0 <named+0x130>
+ 480:	7002           	moveq #2,%d0
+ 482:	b088           	cmpl %a0,%d0
+ 484:	66da           	bnes 460 <named+0xc0>
+ 486:	41fa 074a      	lea %pc@(bd2 <systemInfo+0x138>),%a0
+ 48a:	2f08           	movel %a0,%sp@-
+ 48c:	2f02           	movel %d2,%sp@-
+ 48e:	4e91           	jsr %a1@
+ 490:	6000 ff4e      	braw 3e0 <named+0x40>
+ 494:	7004           	moveq #4,%d0
+ 496:	b088           	cmpl %a0,%d0
+ 498:	673c           	beqs 4d6 <named+0x136>
+ 49a:	7005           	moveq #5,%d0
+ 49c:	b088           	cmpl %a0,%d0
+ 49e:	6680           	bnes 420 <named+0x80>
+ 4a0:	41fa 06fd      	lea %pc@(b9f <systemInfo+0x105>),%a0
+ 4a4:	60e4           	bras 48a <named+0xea>
+ 4a6:	41fa 06c3      	lea %pc@(b6b <systemInfo+0xd1>),%a0
+ 4aa:	60de           	bras 48a <named+0xea>
+ 4ac:	41fa 066e      	lea %pc@(b1c <systemInfo+0x82>),%a0
+ 4b0:	60d8           	bras 48a <named+0xea>
+ 4b2:	41fa 06a8      	lea %pc@(b5c <systemInfo+0xc2>),%a0
+ 4b6:	60d2           	bras 48a <named+0xea>
+ 4b8:	41fa 06c0      	lea %pc@(b7a <systemInfo+0xe0>),%a0
+ 4bc:	60cc           	bras 48a <named+0xea>
+ 4be:	41fa 067a      	lea %pc@(b3a <systemInfo+0xa0>),%a0
+ 4c2:	60c6           	bras 48a <named+0xea>
+ 4c4:	41fa 0665      	lea %pc@(b2b <systemInfo+0x91>),%a0
+ 4c8:	60c0           	bras 48a <named+0xea>
+ 4ca:	41fa 06f3      	lea %pc@(bbf <systemInfo+0x125>),%a0
+ 4ce:	60ba           	bras 48a <named+0xea>
+ 4d0:	41fa 0714      	lea %pc@(be6 <systemInfo+0x14c>),%a0
+ 4d4:	60b4           	bras 48a <named+0xea>
+ 4d6:	41fa 06d4      	lea %pc@(bac <systemInfo+0x112>),%a0
+ 4da:	60ae           	bras 48a <named+0xea>
+
+000004dc <hostMicros>:
+ 4dc:	4e56 ffec      	linkw %fp,#-20
+ 4e0:	2d7c c300 0000 	movel #-1023410176,%fp@(-10)
+ 4e6:	fff6 
+ 4e8:	42ae fffa      	clrl %fp@(-6)
+ 4ec:	426e fffe      	clrw %fp@(-2)
+ 4f0:	42ae ffee      	clrl %fp@(-18)
+ 4f4:	42ae fff2      	clrl %fp@(-14)
+ 4f8:	4878 0008      	pea 8 <_start+0x8>
+ 4fc:	486e ffee      	pea %fp@(-18)
+ 500:	4878 000a      	pea a <_start+0xa>
+ 504:	486e fff6      	pea %fp@(-10)
+ 508:	41fa fd54      	lea %pc@(25e <command>),%a0
+ 50c:	4e90           	jsr %a0@
+ 50e:	4fef 0010      	lea %sp@(16),%sp
+ 512:	4a80           	tstl %d0
+ 514:	6618           	bnes 52e <hostMicros+0x52>
+ 516:	0cae 4d43 4c4b 	cmpil #1296256075,%fp@(-18)
+ 51c:	ffee 
+ 51e:	660a           	bnes 52a <hostMicros+0x4e>
+ 520:	206e 0008      	moveal %fp@(8),%a0
+ 524:	20ae fff2      	movel %fp@(-14),%a0@
+ 528:	7001           	moveq #1,%d0
+ 52a:	4e5e           	unlk %fp
+ 52c:	4e75           	rts
+ 52e:	7000           	moveq #0,%d0
+ 530:	60f8           	bras 52a <hostMicros+0x4e>
+
+00000532 <benchmark>:
+ 532:	4fef fef4      	lea %sp@(-268),%sp
+ 536:	48e7 383a      	moveml %d2-%d4/%a2-%a4/%fp,%sp@-
+ 53a:	242f 012c      	movel %sp@(300),%d2
+ 53e:	4def 0028      	lea %sp@(40),%fp
+ 542:	4878 0100      	pea 100 <sendCommand+0xa>
+ 546:	42a7           	clrl %sp@-
+ 548:	2f0e           	movel %fp,%sp@-
+ 54a:	41fa fb54      	lea %pc@(a0 <memset>),%a0
+ 54e:	4e90           	jsr %a0@
+ 550:	41fa fde6      	lea %pc@(338 <isMacClassicDisk>),%a0
+ 554:	4e90           	jsr %a0@
+ 556:	4fef 000c      	lea %sp@(12),%sp
+ 55a:	45fa fc40      	lea %pc@(19c <append>),%a2
+ 55e:	47fa fcca      	lea %pc@(22a <put>),%a3
+ 562:	4a80           	tstl %d0
+ 564:	6712           	beqs 578 <benchmark+0x46>
+ 566:	7620           	moveq #32,%d3
+ 568:	d68f           	addl %sp,%d3
+ 56a:	2f03           	movel %d3,%sp@-
+ 56c:	49fa ff6e      	lea %pc@(4dc <hostMicros>),%a4
+ 570:	4e94           	jsr %a4@
+ 572:	588f           	addql #4,%sp
+ 574:	4a80           	tstl %d0
+ 576:	6620           	bnes 598 <benchmark+0x66>
+ 578:	487a 069d      	pea %pc@(c17 <systemInfo+0x17d>)
+ 57c:	2f0e           	movel %fp,%sp@-
+ 57e:	4e92           	jsr %a2@
+ 580:	2f0e           	movel %fp,%sp@-
+ 582:	4878 000c      	pea c <_start+0xc>
+ 586:	2f02           	movel %d2,%sp@-
+ 588:	4e93           	jsr %a3@
+ 58a:	4fef 0014      	lea %sp@(20),%sp
+ 58e:	4cdf 5c1c      	moveml %sp@+,%d2-%d4/%a2-%a4/%fp
+ 592:	4fef 010c      	lea %sp@(268),%sp
+ 596:	4e75           	rts
+ 598:	487a 06ac      	pea %pc@(c46 <systemInfo+0x1ac>)
+ 59c:	2f0e           	movel %fp,%sp@-
+ 59e:	4e92           	jsr %a2@
+ 5a0:	2f0e           	movel %fp,%sp@-
+ 5a2:	4878 000c      	pea c <_start+0xc>
+ 5a6:	2f02           	movel %d2,%sp@-
+ 5a8:	4e93           	jsr %a3@
+ 5aa:	2f03           	movel %d3,%sp@-
+ 5ac:	4e94           	jsr %a4@
+ 5ae:	4fef 0018      	lea %sp@(24),%sp
+ 5b2:	4a80           	tstl %d0
+ 5b4:	67d8           	beqs 58e <benchmark+0x5c>
+ 5b6:	7600           	moveq #0,%d3
+ 5b8:	41fa fb00      	lea %pc@(ba <loop4096>),%a0
+ 5bc:	2f48 001c      	movel %a0,%sp@(28)
+ 5c0:	7820           	moveq #32,%d4
+ 5c2:	206f 001c      	moveal %sp@(28),%a0
+ 5c6:	4e90           	jsr %a0@
+ 5c8:	5384           	subql #1,%d4
+ 5ca:	66f6           	bnes 5c2 <benchmark+0x90>
+ 5cc:	486f 0024      	pea %sp@(36)
+ 5d0:	4e94           	jsr %a4@
+ 5d2:	588f           	addql #4,%sp
+ 5d4:	4a80           	tstl %d0
+ 5d6:	660a           	bnes 5e2 <benchmark+0xb0>
+ 5d8:	422f 0028      	clrb %sp@(40)
+ 5dc:	487a 0693      	pea %pc@(c71 <systemInfo+0x1d7>)
+ 5e0:	609a           	bras 57c <benchmark+0x4a>
+ 5e2:	0683 0002 0000 	addil #131072,%d3
+ 5e8:	282f 0024      	movel %sp@(36),%d4
+ 5ec:	98af 0020      	subl %sp@(32),%d4
+ 5f0:	0c84 001e 847f 	cmpil #1999999,%d4
+ 5f6:	6208           	bhis 600 <benchmark+0xce>
+ 5f8:	0c83 0800 0000 	cmpil #134217728,%d3
+ 5fe:	66c0           	bnes 5c0 <benchmark+0x8e>
+ 600:	422f 0028      	clrb %sp@(40)
+ 604:	2004           	movel %d4,%d0
+ 606:	0680 fffe 7960 	addil #-100000,%d0
+ 60c:	0c80 01c8 3ce0 	cmpil #29900000,%d0
+ 612:	631c           	blss 630 <benchmark+0xfe>
+ 614:	487a 0679      	pea %pc@(c8f <systemInfo+0x1f5>)
+ 618:	2f0e           	movel %fp,%sp@-
+ 61a:	4e92           	jsr %a2@
+ 61c:	508f           	addql #8,%sp
+ 61e:	2f0e           	movel %fp,%sp@-
+ 620:	4878 000c      	pea c <_start+0xc>
+ 624:	2f02           	movel %d2,%sp@-
+ 626:	4e93           	jsr %a3@
+ 628:	4fef 000c      	lea %sp@(12),%sp
+ 62c:	6000 ff60      	braw 58e <benchmark+0x5c>
+ 630:	487a 0681      	pea %pc@(cb3 <systemInfo+0x219>)
+ 634:	2f0e           	movel %fp,%sp@-
+ 636:	4e92           	jsr %a2@
+ 638:	4878 03e8      	pea 3e8 <named+0x48>
+ 63c:	2f04           	movel %d4,%sp@-
+ 63e:	49fa fb1c      	lea %pc@(15c <quotient>),%a4
+ 642:	4e94           	jsr %a4@
+ 644:	588f           	addql #4,%sp
+ 646:	2e80           	movel %d0,%sp@
+ 648:	2f03           	movel %d3,%sp@-
+ 64a:	4e94           	jsr %a4@
+ 64c:	588f           	addql #4,%sp
+ 64e:	2e80           	movel %d0,%sp@
+ 650:	2f0e           	movel %fp,%sp@-
+ 652:	41fa fb6e      	lea %pc@(1c2 <number>),%a0
+ 656:	4e90           	jsr %a0@
+ 658:	487a 0665      	pea %pc@(cbf <systemInfo+0x225>)
+ 65c:	2f0e           	movel %fp,%sp@-
+ 65e:	4e92           	jsr %a2@
+ 660:	4fef 0018      	lea %sp@(24),%sp
+ 664:	60b8           	bras 61e <benchmark+0xec>
+
+00000666 <report>:
+ 666:	4e56 fdf8      	linkw %fp,#-520
+ 66a:	48e7 3c38      	moveml %d2-%d5/%a2-%a4,%sp@-
+ 66e:	262e 0008      	movel %fp@(8),%d3
+ 672:	2a3c 0000 0100 	movel #256,%d5
+ 678:	2f05           	movel %d5,%sp@-
+ 67a:	42a7           	clrl %sp@-
+ 67c:	486e fe00      	pea %fp@(-512)
+ 680:	49fa fa1e      	lea %pc@(a0 <memset>),%a4
+ 684:	4e94           	jsr %a4@
+ 686:	42a7           	clrl %sp@-
+ 688:	2f3c 7072 6f63 	movel #1886547811,%sp@-
+ 68e:	487a 0656      	pea %pc@(ce6 <systemInfo+0x24c>)
+ 692:	4878 0004      	pea 4 <_start+0x4>
+ 696:	2f03           	movel %d3,%sp@-
+ 698:	45fa fd06      	lea %pc@(3a0 <named>),%a2
+ 69c:	4e92           	jsr %a2@
+ 69e:	4fef 0020      	lea %sp@(32),%sp
+ 6a2:	4878 0001      	pea 1 <_start+0x1>
+ 6a6:	2f3c 6670 7520 	movel #1718646048,%sp@-
+ 6ac:	487a 063f      	pea %pc@(ced <systemInfo+0x253>)
+ 6b0:	4878 0005      	pea 5 <_start+0x5>
+ 6b4:	2f03           	movel %d3,%sp@-
+ 6b6:	4e92           	jsr %a2@
+ 6b8:	4878 0002      	pea 2 <_start+0x2>
+ 6bc:	2f3c 6d6d 7520 	movel #1835889952,%sp@-
+ 6c2:	487a 0630      	pea %pc@(cf4 <systemInfo+0x25a>)
+ 6c6:	4878 0006      	pea 6 <_start+0x6>
+ 6ca:	2f03           	movel %d3,%sp@-
+ 6cc:	4e92           	jsr %a2@
+ 6ce:	4fef 0028      	lea %sp@(40),%sp
+ 6d2:	487a 0627      	pea %pc@(cfb <systemInfo+0x261>)
+ 6d6:	486e fe00      	pea %fp@(-512)
+ 6da:	45fa fac0      	lea %pc@(19c <append>),%a2
+ 6de:	4e92           	jsr %a2@
+ 6e0:	2d7c c400 0000 	movel #-1006632960,%fp@(-256)
+ 6e6:	ff00 
+ 6e8:	42ae ff04      	clrl %fp@(-252)
+ 6ec:	426e ff08      	clrw %fp@(-248)
+ 6f0:	42ae fdf8      	clrl %fp@(-520)
+ 6f4:	42ae fdfc      	clrl %fp@(-516)
+ 6f8:	41fa fc3e      	lea %pc@(338 <isMacClassicDisk>),%a0
+ 6fc:	4e90           	jsr %a0@
+ 6fe:	508f           	addql #8,%sp
+ 700:	47fa fb28      	lea %pc@(22a <put>),%a3
+ 704:	4a80           	tstl %d0
+ 706:	6700 011e      	beqw 826 <report+0x1c0>
+ 70a:	4878 0008      	pea 8 <_start+0x8>
+ 70e:	486e fdf8      	pea %fp@(-520)
+ 712:	4878 000a      	pea a <_start+0xa>
+ 716:	240e           	movel %fp,%d2
+ 718:	0682 ffff ff00 	addil #-256,%d2
+ 71e:	2f02           	movel %d2,%sp@-
+ 720:	41fa fb3c      	lea %pc@(25e <command>),%a0
+ 724:	4e90           	jsr %a0@
+ 726:	4fef 0010      	lea %sp@(16),%sp
+ 72a:	4a80           	tstl %d0
+ 72c:	6600 00f8      	bnew 826 <report+0x1c0>
+ 730:	0cae 4d43 5055 	cmpil #1296257109,%fp@(-520)
+ 736:	fdf8 
+ 738:	6600 00ec      	bnew 826 <report+0x1c0>
+ 73c:	282e fdfc      	movel %fp@(-516),%d4
+ 740:	6700 00e4      	beqw 826 <report+0x1c0>
+ 744:	0c84 02fa f080 	cmpil #50000000,%d4
+ 74a:	6600 00c6      	bnew 812 <report+0x1ac>
+ 74e:	203c 7072 6f63 	movel #1886547811,%d0
+ 754:	a1ad           	.short 0xa1ad
+ 756:	4a40           	tstw %d0
+ 758:	6624           	bnes 77e <report+0x118>
+ 75a:	7005           	moveq #5,%d0
+ 75c:	b088           	cmpl %a0,%d0
+ 75e:	661e           	bnes 77e <report+0x118>
+ 760:	2f05           	movel %d5,%sp@-
+ 762:	42a7           	clrl %sp@-
+ 764:	2f02           	movel %d2,%sp@-
+ 766:	4e94           	jsr %a4@
+ 768:	487a 059a      	pea %pc@(d04 <systemInfo+0x26a>)
+ 76c:	2f02           	movel %d2,%sp@-
+ 76e:	4e92           	jsr %a2@
+ 770:	2f02           	movel %d2,%sp@-
+ 772:	4878 0004      	pea 4 <_start+0x4>
+ 776:	2f03           	movel %d3,%sp@-
+ 778:	4e93           	jsr %a3@
+ 77a:	4fef 0020      	lea %sp@(32),%sp
+ 77e:	2f3c 000f 4240 	movel #1000000,%sp@-
+ 784:	2f04           	movel %d4,%sp@-
+ 786:	49fa f9d4      	lea %pc@(15c <quotient>),%a4
+ 78a:	4e94           	jsr %a4@
+ 78c:	508f           	addql #8,%sp
+ 78e:	2400           	movel %d0,%d2
+ 790:	4878 03e8      	pea 3e8 <named+0x48>
+ 794:	2200           	movel %d0,%d1
+ 796:	eb89           	lsll #5,%d1
+ 798:	9280           	subl %d0,%d1
+ 79a:	7009           	moveq #9,%d0
+ 79c:	e1a9           	lsll %d0,%d1
+ 79e:	d282           	addl %d2,%d1
+ 7a0:	2001           	movel %d1,%d0
+ 7a2:	ed88           	lsll #6,%d0
+ 7a4:	9081           	subl %d1,%d0
+ 7a6:	d082           	addl %d2,%d0
+ 7a8:	9880           	subl %d0,%d4
+ 7aa:	2f04           	movel %d4,%sp@-
+ 7ac:	4e94           	jsr %a4@
+ 7ae:	508f           	addql #8,%sp
+ 7b0:	2800           	movel %d0,%d4
+ 7b2:	2f02           	movel %d2,%sp@-
+ 7b4:	486e fe00      	pea %fp@(-512)
+ 7b8:	49fa fa08      	lea %pc@(1c2 <number>),%a4
+ 7bc:	4e94           	jsr %a4@
+ 7be:	508f           	addql #8,%sp
+ 7c0:	240c           	movel %a4,%d2
+ 7c2:	4a84           	tstl %d4
+ 7c4:	673c           	beqs 802 <report+0x19c>
+ 7c6:	487a 04a7      	pea %pc@(c6f <systemInfo+0x1d5>)
+ 7ca:	486e fe00      	pea %fp@(-512)
+ 7ce:	4e92           	jsr %a2@
+ 7d0:	508f           	addql #8,%sp
+ 7d2:	7263           	moveq #99,%d1
+ 7d4:	b284           	cmpl %d4,%d1
+ 7d6:	651e           	bcss 7f6 <report+0x190>
+ 7d8:	487a 034f      	pea %pc@(b29 <systemInfo+0x8f>)
+ 7dc:	486e fe00      	pea %fp@(-512)
+ 7e0:	4e92           	jsr %a2@
+ 7e2:	508f           	addql #8,%sp
+ 7e4:	7009           	moveq #9,%d0
+ 7e6:	b084           	cmpl %d4,%d0
+ 7e8:	650c           	bcss 7f6 <report+0x190>
+ 7ea:	487a 033d      	pea %pc@(b29 <systemInfo+0x8f>)
+ 7ee:	486e fe00      	pea %fp@(-512)
+ 7f2:	4e92           	jsr %a2@
+ 7f4:	508f           	addql #8,%sp
+ 7f6:	2f04           	movel %d4,%sp@-
+ 7f8:	486e fe00      	pea %fp@(-512)
+ 7fc:	2042           	moveal %d2,%a0
+ 7fe:	4e90           	jsr %a0@
+ 800:	508f           	addql #8,%sp
+ 802:	487a 052a      	pea %pc@(d2e <systemInfo+0x294>)
+ 806:	486e fe00      	pea %fp@(-512)
+ 80a:	4e92           	jsr %a2@
+ 80c:	508f           	addql #8,%sp
+ 80e:	6000 00b2      	braw 8c2 <report+0x25c>
+ 812:	0c84 0077 8800 	cmpil #7833600,%d4
+ 818:	6600 ff64      	bnew 77e <report+0x118>
+ 81c:	283c 007a 1200 	movel #8000000,%d4
+ 822:	6000 ff5a      	braw 77e <report+0x118>
+ 826:	203c 7063 6c6b 	movel #1885564011,%d0
+ 82c:	a1ad           	.short 0xa1ad
+ 82e:	2a08           	movel %a0,%d5
+ 830:	4a40           	tstw %d0
+ 832:	6600 0204      	bnew a38 <report+0x3d2>
+ 836:	b0fc 0000      	cmpaw #0,%a0
+ 83a:	6700 01fc      	beqw a38 <report+0x3d2>
+ 83e:	2f3c 000f 4240 	movel #1000000,%sp@-
+ 844:	2f08           	movel %a0,%sp@-
+ 846:	49fa f914      	lea %pc@(15c <quotient>),%a4
+ 84a:	4e94           	jsr %a4@
+ 84c:	508f           	addql #8,%sp
+ 84e:	2400           	movel %d0,%d2
+ 850:	2f00           	movel %d0,%sp@-
+ 852:	486e fe00      	pea %fp@(-512)
+ 856:	41fa f96a      	lea %pc@(1c2 <number>),%a0
+ 85a:	2808           	movel %a0,%d4
+ 85c:	4e90           	jsr %a0@
+ 85e:	487a 040f      	pea %pc@(c6f <systemInfo+0x1d5>)
+ 862:	486e fe00      	pea %fp@(-512)
+ 866:	4e92           	jsr %a2@
+ 868:	4878 03e8      	pea 3e8 <named+0x48>
+ 86c:	2f05           	movel %d5,%sp@-
+ 86e:	4e94           	jsr %a4@
+ 870:	2202           	movel %d2,%d1
+ 872:	eb89           	lsll #5,%d1
+ 874:	9282           	subl %d2,%d1
+ 876:	d281           	addl %d1,%d1
+ 878:	d281           	addl %d1,%d1
+ 87a:	d481           	addl %d1,%d2
+ 87c:	e78a           	lsll #3,%d2
+ 87e:	2a00           	movel %d0,%d5
+ 880:	9a82           	subl %d2,%d5
+ 882:	4fef 0018      	lea %sp@(24),%sp
+ 886:	7063           	moveq #99,%d0
+ 888:	b085           	cmpl %d5,%d0
+ 88a:	651e           	bcss 8aa <report+0x244>
+ 88c:	487a 029b      	pea %pc@(b29 <systemInfo+0x8f>)
+ 890:	486e fe00      	pea %fp@(-512)
+ 894:	4e92           	jsr %a2@
+ 896:	508f           	addql #8,%sp
+ 898:	7209           	moveq #9,%d1
+ 89a:	b285           	cmpl %d5,%d1
+ 89c:	650c           	bcss 8aa <report+0x244>
+ 89e:	487a 0289      	pea %pc@(b29 <systemInfo+0x8f>)
+ 8a2:	486e fe00      	pea %fp@(-512)
+ 8a6:	4e92           	jsr %a2@
+ 8a8:	508f           	addql #8,%sp
+ 8aa:	2f05           	movel %d5,%sp@-
+ 8ac:	486e fe00      	pea %fp@(-512)
+ 8b0:	2044           	moveal %d4,%a0
+ 8b2:	4e90           	jsr %a0@
+ 8b4:	487a 048e      	pea %pc@(d44 <systemInfo+0x2aa>)
+ 8b8:	486e fe00      	pea %fp@(-512)
+ 8bc:	4e92           	jsr %a2@
+ 8be:	4fef 0010      	lea %sp@(16),%sp
+ 8c2:	486e fe00      	pea %fp@(-512)
+ 8c6:	4878 0007      	pea 7 <_start+0x7>
+ 8ca:	2f03           	movel %d3,%sp@-
+ 8cc:	4e93           	jsr %a3@
+ 8ce:	422e fe00      	clrb %fp@(-512)
+ 8d2:	487a 049f      	pea %pc@(d73 <systemInfo+0x2d9>)
+ 8d6:	486e fe00      	pea %fp@(-512)
+ 8da:	4e92           	jsr %a2@
+ 8dc:	203c 7261 6d20 	movel #1918987552,%d0
+ 8e2:	a1ad           	.short 0xa1ad
+ 8e4:	4fef 0014      	lea %sp@(20),%sp
+ 8e8:	4a40           	tstw %d0
+ 8ea:	6600 0174      	bnew a60 <report+0x3fa>
+ 8ee:	2008           	movel %a0,%d0
+ 8f0:	720a           	moveq #10,%d1
+ 8f2:	e2a8           	lsrl %d1,%d0
+ 8f4:	2f00           	movel %d0,%sp@-
+ 8f6:	486e fe00      	pea %fp@(-512)
+ 8fa:	41fa f8c6      	lea %pc@(1c2 <number>),%a0
+ 8fe:	4e90           	jsr %a0@
+ 900:	487a 0481      	pea %pc@(d83 <systemInfo+0x2e9>)
+ 904:	486e fe00      	pea %fp@(-512)
+ 908:	4e92           	jsr %a2@
+ 90a:	4fef 0010      	lea %sp@(16),%sp
+ 90e:	486e fe00      	pea %fp@(-512)
+ 912:	4878 0008      	pea 8 <_start+0x8>
+ 916:	2f03           	movel %d3,%sp@-
+ 918:	4e93           	jsr %a3@
+ 91a:	422e fe00      	clrb %fp@(-512)
+ 91e:	487a 0467      	pea %pc@(d87 <systemInfo+0x2ed>)
+ 922:	486e fe00      	pea %fp@(-512)
+ 926:	4e92           	jsr %a2@
+ 928:	203c 7379 7376 	movel #1937339254,%d0
+ 92e:	a1ad           	.short 0xa1ad
+ 930:	2408           	movel %a0,%d2
+ 932:	4fef 0014      	lea %sp@(20),%sp
+ 936:	4a40           	tstw %d0
+ 938:	6600 0136      	bnew a70 <report+0x40a>
+ 93c:	2008           	movel %a0,%d0
+ 93e:	720c           	moveq #12,%d1
+ 940:	e2a8           	lsrl %d1,%d0
+ 942:	0280 0000 000f 	andil #15,%d0
+ 948:	2200           	movel %d0,%d1
+ 94a:	d280           	addl %d0,%d1
+ 94c:	d281           	addl %d1,%d1
+ 94e:	d081           	addl %d1,%d0
+ 950:	2240           	moveal %d0,%a1
+ 952:	d3c0           	addal %d0,%a1
+ 954:	2008           	movel %a0,%d0
+ 956:	e088           	lsrl #8,%d0
+ 958:	0280 0000 000f 	andil #15,%d0
+ 95e:	4871 0800      	pea %a1@(0,%d0:l)
+ 962:	486e fe00      	pea %fp@(-512)
+ 966:	49fa f85a      	lea %pc@(1c2 <number>),%a4
+ 96a:	4e94           	jsr %a4@
+ 96c:	487a 0301      	pea %pc@(c6f <systemInfo+0x1d5>)
+ 970:	486e fe00      	pea %fp@(-512)
+ 974:	4e92           	jsr %a2@
+ 976:	2002           	movel %d2,%d0
+ 978:	e888           	lsrl #4,%d0
+ 97a:	720f           	moveq #15,%d1
+ 97c:	c280           	andl %d0,%d1
+ 97e:	2f01           	movel %d1,%sp@-
+ 980:	486e fe00      	pea %fp@(-512)
+ 984:	4e94           	jsr %a4@
+ 986:	487a 02e7      	pea %pc@(c6f <systemInfo+0x1d5>)
+ 98a:	486e fe00      	pea %fp@(-512)
+ 98e:	4e92           	jsr %a2@
+ 990:	4fef 0020      	lea %sp@(32),%sp
+ 994:	700f           	moveq #15,%d0
+ 996:	c082           	andl %d2,%d0
+ 998:	2f00           	movel %d0,%sp@-
+ 99a:	486e fe00      	pea %fp@(-512)
+ 99e:	4e94           	jsr %a4@
+ 9a0:	508f           	addql #8,%sp
+ 9a2:	486e fe00      	pea %fp@(-512)
+ 9a6:	4878 0009      	pea 9 <_start+0x9>
+ 9aa:	2f03           	movel %d3,%sp@-
+ 9ac:	4e93           	jsr %a3@
+ 9ae:	422e fe00      	clrb %fp@(-512)
+ 9b2:	487a 03dd      	pea %pc@(d91 <systemInfo+0x2f7>)
+ 9b6:	486e fe00      	pea %fp@(-512)
+ 9ba:	4e92           	jsr %a2@
+ 9bc:	203c 6d61 6368 	movel #1835098984,%d0
+ 9c2:	a1ad           	.short 0xa1ad
+ 9c4:	4fef 0014      	lea %sp@(20),%sp
+ 9c8:	4a40           	tstw %d0
+ 9ca:	6600 00b2      	bnew a7e <report+0x418>
+ 9ce:	2f08           	movel %a0,%sp@-
+ 9d0:	486e fe00      	pea %fp@(-512)
+ 9d4:	41fa f7ec      	lea %pc@(1c2 <number>),%a0
+ 9d8:	4e90           	jsr %a0@
+ 9da:	508f           	addql #8,%sp
+ 9dc:	486e fe00      	pea %fp@(-512)
+ 9e0:	4878 000a      	pea a <_start+0xa>
+ 9e4:	2f03           	movel %d3,%sp@-
+ 9e6:	4e93           	jsr %a3@
+ 9e8:	422e fe00      	clrb %fp@(-512)
+ 9ec:	487a 03b1      	pea %pc@(d9f <systemInfo+0x305>)
+ 9f0:	486e fe00      	pea %fp@(-512)
+ 9f4:	4e92           	jsr %a2@
+ 9f6:	203c 6164 6472 	movel #1633969266,%d0
+ 9fc:	a1ad           	.short 0xa1ad
+ 9fe:	4fef 0014      	lea %sp@(20),%sp
+ a02:	4a40           	tstw %d0
+ a04:	6600 008c      	bnew a92 <report+0x42c>
+ a08:	2208           	movel %a0,%d1
+ a0a:	0801 0000      	btst #0,%d1
+ a0e:	677c           	beqs a8c <report+0x426>
+ a10:	41fa 02c6      	lea %pc@(cd8 <systemInfo+0x23e>),%a0
+ a14:	2f08           	movel %a0,%sp@-
+ a16:	486e fe00      	pea %fp@(-512)
+ a1a:	4e92           	jsr %a2@
+ a1c:	508f           	addql #8,%sp
+ a1e:	486e fe00      	pea %fp@(-512)
+ a22:	4878 000b      	pea b <_start+0xb>
+ a26:	2f03           	movel %d3,%sp@-
+ a28:	4e93           	jsr %a3@
+ a2a:	4fef 000c      	lea %sp@(12),%sp
+ a2e:	4cee 1c3c fddc 	moveml %fp@(-548),%d2-%d5/%a2-%a4
+ a34:	4e5e           	unlk %fp
+ a36:	4e75           	rts
+ a38:	203c 6d63 6c6b 	movel #1835232363,%d0
+ a3e:	a1ad           	.short 0xa1ad
+ a40:	4a40           	tstw %d0
+ a42:	6614           	bnes a58 <report+0x3f2>
+ a44:	b0fc 0000      	cmpaw #0,%a0
+ a48:	670e           	beqs a58 <report+0x3f2>
+ a4a:	2f08           	movel %a0,%sp@-
+ a4c:	486e fe00      	pea %fp@(-512)
+ a50:	41fa f770      	lea %pc@(1c2 <number>),%a0
+ a54:	6000 fe5c      	braw 8b2 <report+0x24c>
+ a58:	487a 02fd      	pea %pc@(d57 <systemInfo+0x2bd>)
+ a5c:	6000 fda8      	braw 806 <report+0x1a0>
+ a60:	487a 019c      	pea %pc@(bfe <systemInfo+0x164>)
+ a64:	486e fe00      	pea %fp@(-512)
+ a68:	4e92           	jsr %a2@
+ a6a:	508f           	addql #8,%sp
+ a6c:	6000 fea0      	braw 90e <report+0x2a8>
+ a70:	487a 018c      	pea %pc@(bfe <systemInfo+0x164>)
+ a74:	486e fe00      	pea %fp@(-512)
+ a78:	4e92           	jsr %a2@
+ a7a:	6000 ff24      	braw 9a0 <report+0x33a>
+ a7e:	487a 017e      	pea %pc@(bfe <systemInfo+0x164>)
+ a82:	486e fe00      	pea %fp@(-512)
+ a86:	4e92           	jsr %a2@
+ a88:	6000 ff50      	braw 9da <report+0x374>
+ a8c:	41fa 0251      	lea %pc@(cdf <systemInfo+0x245>),%a0
+ a90:	6082           	bras a14 <report+0x3ae>
+ a92:	487a 016a      	pea %pc@(bfe <systemInfo+0x164>)
+ a96:	6000 ff7e      	braw a16 <report+0x3b0>
+
+00000a9a <systemInfo>:
+ a9a:	48e7 2038      	moveml %d2/%a2-%a4,%sp@-
+ a9e:	41fa f580      	lea %pc@(20 <openDialog>),%a0
+ aa2:	4e90           	jsr %a0@
+ aa4:	2400           	movel %d0,%d2
+ aa6:	6746           	beqs aee <systemInfo+0x54>
+ aa8:	2f00           	movel %d0,%sp@-
+ aaa:	47fa fbba      	lea %pc@(666 <report>),%a3
+ aae:	4e93           	jsr %a3@
+ ab0:	2f02           	movel %d2,%sp@-
+ ab2:	45fa fa7e      	lea %pc@(532 <benchmark>),%a2
+ ab6:	4e92           	jsr %a2@
+ ab8:	508f           	addql #8,%sp
+ aba:	49fa f5cc      	lea %pc@(88 <modal>),%a4
+ abe:	4e94           	jsr %a4@
+ ac0:	7201           	moveq #1,%d1
+ ac2:	b280           	cmpl %d0,%d1
+ ac4:	671e           	beqs ae4 <systemInfo+0x4a>
+ ac6:	7202           	moveq #2,%d1
+ ac8:	b280           	cmpl %d0,%d1
+ aca:	6608           	bnes ad4 <systemInfo+0x3a>
+ acc:	2f02           	movel %d2,%sp@-
+ ace:	4e92           	jsr %a2@
+ ad0:	588f           	addql #4,%sp
+ ad2:	60ea           	bras abe <systemInfo+0x24>
+ ad4:	5780           	subql #3,%d0
+ ad6:	66e6           	bnes abe <systemInfo+0x24>
+ ad8:	2f02           	movel %d2,%sp@-
+ ada:	4e93           	jsr %a3@
+ adc:	2f02           	movel %d2,%sp@-
+ ade:	4e92           	jsr %a2@
+ ae0:	508f           	addql #8,%sp
+ ae2:	60da           	bras abe <systemInfo+0x24>
+ ae4:	2f02           	movel %d2,%sp@-
+ ae6:	41fa f554      	lea %pc@(3c <closeDialog>),%a0
+ aea:	4e90           	jsr %a0@
+ aec:	588f           	addql #4,%sp
+ aee:	4cdf 1c04      	moveml %sp@+,%d2/%a2-%a4
+ af2:	4e75           	rts
+ af4:	4147           	.short 0x4147
+ af6:	454e           	.short 0x454e
+ af8:	5420           	addqb #2,%a0@-
+ afa:	2020           	movel %a0@-,%d0
+ afc:	4d41           	.short 0x4d41
+ afe:	4343           	.short 0x4343
+ b00:	4c41           	.short 0x4c41
+ b02:	5353           	subqw #1,%a3@
+ b04:	4943           	.short 0x4943
+ b06:	2044           	moveal %d4,%a0
+ b08:	4953           	.short 0x4953
+ b0a:	4b20           	.short 0x4b20
+ b0c:	2000           	movel %d0,%d0
+ b0e:	4e6f           	movel %usp,%sp
+ b10:	6e65           	bgts b77 <systemInfo+0xdd>
+ b12:	2072 6570 6f72 	moveal %a2@(6f727465),%a0
+ b18:	7465 
+ b1a:	6400 4d6f      	bccw 588b <systemInfo+0x4df1>
+ b1e:	746f           	moveq #111,%d2
+ b20:	726f           	moveq #111,%d1
+ b22:	6c61           	bges b85 <systemInfo+0xeb>
+ b24:	2036 3830      	movel %fp@(30,%d3:l),%d0
+ b28:	3030 004d      	movew %a0@(4d,%d0:w),%d0
+ b2c:	6f74           	bles ba2 <systemInfo+0x108>
+ b2e:	6f72           	bles ba2 <systemInfo+0x108>
+ b30:	6f6c           	bles b9e <systemInfo+0x104>
+ b32:	6120           	bsrs b54 <systemInfo+0xba>
+ b34:	3638 3838      	movew 3838 <systemInfo+0x2d9e>,%d3
+ b38:	3100           	movew %d0,%a0@-
+ b3a:	4d6f           	.short 0x4d6f
+ b3c:	746f           	moveq #111,%d2
+ b3e:	726f           	moveq #111,%d1
+ b40:	6c61           	bges ba3 <systemInfo+0x109>
+ b42:	2036 3838      	movel %fp@(38,%d3:l),%d0
+ b46:	3832 0036      	movew %a2@(36,%d0:w),%d4
+ b4a:	3830 3430      	movew %a0@(30,%d3:w:4),%d4
+ b4e:	2062           	moveal %a2@-,%a0
+ b50:	7569           	.short 0x7569
+ b52:	6c74           	bges bc8 <systemInfo+0x12e>
+ b54:	2d69 6e20 4650 	movel %a1@(28192),%fp@(18000)
+ b5a:	5500           	subqb #2,%d0
+ b5c:	4d6f           	.short 0x4d6f
+ b5e:	746f           	moveq #111,%d2
+ b60:	726f           	moveq #111,%d1
+ b62:	6c61           	bges bc5 <systemInfo+0x12b>
+ b64:	2036 3830      	movel %fp@(30,%d3:l),%d0
+ b68:	3130 004d      	movew %a0@(4d,%d0:w),%a0@-
+ b6c:	6f74           	bles be2 <systemInfo+0x148>
+ b6e:	6f72           	bles be2 <systemInfo+0x148>
+ b70:	6f6c           	bles bde <systemInfo+0x144>
+ b72:	6120           	bsrs b94 <systemInfo+0xfa>
+ b74:	3638 3032      	movew 3032 <systemInfo+0x2598>,%d3
+ b78:	3000           	movew %d0,%d0
+ b7a:	4d6f           	.short 0x4d6f
+ b7c:	746f           	moveq #111,%d2
+ b7e:	726f           	moveq #111,%d1
+ b80:	6c61           	bges be3 <systemInfo+0x149>
+ b82:	2036 3830      	movel %fp@(30,%d3:l),%d0
+ b86:	3330 004d      	movew %a0@(4d,%d0:w),%a1@-
+ b8a:	6f74           	bles c00 <systemInfo+0x166>
+ b8c:	6f72           	bles c00 <systemInfo+0x166>
+ b8e:	6f6c           	bles bfc <systemInfo+0x162>
+ b90:	6120           	bsrs bb2 <systemInfo+0x118>
+ b92:	3638 3034      	movew 3034 <systemInfo+0x259a>,%d3
+ b96:	3020           	movew %a0@-,%d0
+ b98:	6661           	bnes bfb <systemInfo+0x161>
+ b9a:	6d69           	blts c05 <systemInfo+0x16b>
+ b9c:	6c79           	bges c17 <systemInfo+0x17d>
+ b9e:	0045 6d75      	oriw #28021,%d5
+ ba2:	6c61           	bges c05 <systemInfo+0x16b>
+ ba4:	7465           	moveq #101,%d2
+ ba6:	6420           	bccs bc8 <systemInfo+0x12e>
+ ba8:	4d4d           	.short 0x4d4d
+ baa:	5500           	subqb #2,%d0
+ bac:	3638 3034      	movew 3034 <systemInfo+0x259a>,%d3
+ bb0:	3020           	movew %a0@-,%d0
+ bb2:	6275           	bhis c29 <systemInfo+0x18f>
+ bb4:	696c           	bvss c22 <systemInfo+0x188>
+ bb6:	742d           	moveq #45,%d2
+ bb8:	696e           	bvss c28 <systemInfo+0x18e>
+ bba:	204d           	moveal %a5,%a0
+ bbc:	4d55           	.short 0x4d55
+ bbe:	0036 3830 3330 	orib #48,%fp@(20627569,%d3:w:2)
+ bc4:	2062 7569 
+ bc8:	6c74           	bges c3e <systemInfo+0x1a4>
+ bca:	2d69 6e20 4d4d 	movel %a1@(28192),%fp@(19789)
+ bd0:	5500           	subqb #2,%d0
+ bd2:	4d6f           	.short 0x4d6f
+ bd4:	746f           	moveq #111,%d2
+ bd6:	726f           	moveq #111,%d1
+ bd8:	6c61           	bges c3b <systemInfo+0x1a1>
+ bda:	2036 3838      	movel %fp@(38,%d3:l),%d0
+ bde:	3531 2050      	movew %a1@(50,%d2:w),%a2@-
+ be2:	4d4d           	.short 0x4d4d
+ be4:	5500           	subqb #2,%d0
+ be6:	4164           	.short 0x4164
+ be8:	6472           	bccs c5c <systemInfo+0x1c2>
+ bea:	6573           	bcss c5f <systemInfo+0x1c5>
+ bec:	7320           	.short 0x7320
+ bee:	4d61           	.short 0x4d61
+ bf0:	6e61           	bgts c53 <systemInfo+0x1b9>
+ bf2:	6765           	beqs c59 <systemInfo+0x1bf>
+ bf4:	6d65           	blts c5b <systemInfo+0x1c1>
+ bf6:	6e74           	bgts c6c <systemInfo+0x1d2>
+ bf8:	2055           	moveal %a5@,%a0
+ bfa:	6e69           	bgts c65 <systemInfo+0x1cb>
+ bfc:	7400           	moveq #0,%d2
+ bfe:	4e6f           	movel %usp,%sp
+ c00:	7420           	moveq #32,%d2
+ c02:	7265           	moveq #101,%d1
+ c04:	706f           	moveq #111,%d0
+ c06:	7274           	moveq #116,%d1
+ c08:	6564           	bcss c6e <systemInfo+0x1d4>
+ c0a:	0055 6e6b      	oriw #28267,%a5@
+ c0e:	6e6f           	bgts c7f <systemInfo+0x1e5>
+ c10:	776e           	.short 0x776e
+ c12:	2049           	moveal %a1,%a0
+ c14:	4420           	negb %a0@-
+ c16:	0053 7065      	oriw #28773,%a3@
+ c1a:	6564           	bcss c80 <systemInfo+0x1e6>
+ c1c:	3a20           	movew %a0@-,%d5
+ c1e:	5570 6461      	subqw #2,%a0@(61,%d6:w:4)
+ c22:	7465           	moveq #101,%d2
+ c24:	204d           	moveal %a5,%a0
+ c26:	6163           	bsrs c8b <systemInfo+0x1f1>
+ c28:	436c           	.short 0x436c
+ c2a:	6173           	bsrs c9f <systemInfo+0x205>
+ c2c:	7369           	.short 0x7369
+ c2e:	6320           	blss c50 <systemInfo+0x1b6>
+ c30:	666f           	bnes ca1 <systemInfo+0x207>
+ c32:	7220           	moveq #32,%d1
+ c34:	686f           	bvcs ca5 <systemInfo+0x20b>
+ c36:	7374           	.short 0x7374
+ c38:	2d63 6c6f      	movel %a3@-,%fp@(27759)
+ c3c:	636b           	blss ca9 <systemInfo+0x20f>
+ c3e:	2074 696d 696e 	moveal %a4@(696e)@(0),%a0
+ c44:	6700 5370      	beqw 5fb6 <systemInfo+0x551c>
+ c48:	6565           	bcss caf <systemInfo+0x215>
+ c4a:	643a           	bccs c86 <systemInfo+0x1ec>
+ c4c:	204d           	moveal %a5,%a0
+ c4e:	6561           	bcss cb1 <systemInfo+0x217>
+ c50:	7375           	.short 0x7375
+ c52:	7269           	moveq #105,%d1
+ c54:	6e67           	bgts cbd <systemInfo+0x223>
+ c56:	2028 6162      	movel %a0@(24930),%d0
+ c5a:	6f75           	bles cd1 <systemInfo+0x237>
+ c5c:	7420           	moveq #32,%d2
+ c5e:	3220           	movew %a0@-,%d1
+ c60:	7265           	moveq #101,%d1
+ c62:	616c           	bsrs cd0 <systemInfo+0x236>
+ c64:	2073 6563 6f6e 	moveal %a3@(6f6e)@(6473292e),%a0
+ c6a:	6473 292e 
+ c6e:	2e2e 0053      	movel %fp@(83),%d7
+ c72:	7065           	moveq #101,%d0
+ c74:	6564           	bcss cda <systemInfo+0x240>
+ c76:	3a20           	movew %a0@-,%d5
+ c78:	486f 7374      	pea %sp@(29556)
+ c7c:	2d63 6c6f      	movel %a3@-,%fp@(27759)
+ c80:	636b           	blss ced <systemInfo+0x253>
+ c82:	2072 6561 6420 	moveal %a2@(6420)@(0),%a0
+ c88:	6661           	bnes ceb <systemInfo+0x251>
+ c8a:	696c           	bvss cf8 <systemInfo+0x25e>
+ c8c:	6564           	bcss cf2 <systemInfo+0x258>
+ c8e:	0053 7065      	oriw #28773,%a3@
+ c92:	6564           	bcss cf8 <systemInfo+0x25e>
+ c94:	3a20           	movew %a0@-,%d5
+ c96:	5469 6d69      	addqw #2,%a1@(28009)
+ c9a:	6e67           	bgts d03 <systemInfo+0x269>
+ c9c:	2069 6e76      	moveal %a1@(28278),%a0
+ ca0:	616c           	bsrs d0e <systemInfo+0x274>
+ ca2:	6964           	bvss d08 <systemInfo+0x26e>
+ ca4:	3b20           	movew %a0@-,%a5@-
+ ca6:	706c           	moveq #108,%d0
+ ca8:	6561           	bcss d0b <systemInfo+0x271>
+ caa:	7365           	.short 0x7365
+ cac:	2072 6574 7279 	moveal %a2@(72790042)@(0),%a0
+ cb2:	0042 
+ cb4:	656e           	bcss d24 <systemInfo+0x28a>
+ cb6:	6368           	blss d20 <systemInfo+0x286>
+ cb8:	6d61           	blts d1b <systemInfo+0x281>
+ cba:	726b           	moveq #107,%d1
+ cbc:	3a20           	movew %a0@-,%d5
+ cbe:	0020 4b6c      	orib #108,%a0@-
+ cc2:	6f6f           	bles d33 <systemInfo+0x299>
+ cc4:	7073           	moveq #115,%d0
+ cc6:	2f73 6563 2028 	movel %a3@(2028)@(686f7374),%sp@(11636)
+ ccc:	686f 7374 2d74 
+ cd2:	696d           	bvss d41 <systemInfo+0x2a7>
+ cd4:	6564           	bcss d3a <systemInfo+0x2a0>
+ cd6:	2900           	movel %d0,%a4@-
+ cd8:	3332 2d62 6974 	movew %a2@(6974)@(32),%a1@-
+ cde:	0032 
+ ce0:	342d 6269      	movew %a5@(25193),%d2
+ ce4:	7400           	moveq #0,%d2
+ ce6:	4350           	.short 0x4350
+ ce8:	553a           	.short 0x553a
+ cea:	2020           	movel %a0@-,%d0
+ cec:	0046 5055      	oriw #20565,%d6
+ cf0:	3a20           	movew %a0@-,%d5
+ cf2:	2000           	movel %d0,%d0
+ cf4:	4d4d           	.short 0x4d4d
+ cf6:	553a           	.short 0x553a
+ cf8:	2020           	movel %a0@-,%d0
+ cfa:	0043 6c6f      	oriw #27759,%d3
+ cfe:	636b           	blss d6b <systemInfo+0x2d1>
+ d00:	3a20           	movew %a0@-,%d5
+ d02:	2000           	movel %d0,%d0
+ d04:	4350           	.short 0x4350
+ d06:	553a           	.short 0x553a
+ d08:	2020           	movel %a0@-,%d0
+ d0a:	4d6f           	.short 0x4d6f
+ d0c:	746f           	moveq #111,%d2
+ d0e:	726f           	moveq #111,%d1
+ d10:	6c61           	bges d73 <systemInfo+0x2d9>
+ d12:	2036 3830      	movel %fp@(30,%d3:l),%d0
+ d16:	3430 2028      	movew %a0@(28,%d2:w),%d2
+ d1a:	536f 6e6e      	subqw #1,%sp@(28270)
+ d1e:	6574           	bcss d94 <systemInfo+0x2fa>
+ d20:	2051           	moveal %a1@,%a0
+ d22:	7561           	.short 0x7561
+ d24:	6444           	bccs d6a <systemInfo+0x2d0>
+ d26:	6f75           	bles d9d <systemInfo+0x303>
+ d28:	626c           	bhis d96 <systemInfo+0x2fc>
+ d2a:	6572           	bcss d9e <systemInfo+0x304>
+ d2c:	2900           	movel %d0,%a4@-
+ d2e:	204d           	moveal %a5,%a0
+ d30:	487a 2028      	pea %pc@(2d5a <systemInfo+0x22c0>)
+ d34:	636f           	blss da5 <systemInfo+0x30b>
+ d36:	6e66           	bgts d9e <systemInfo+0x304>
+ d38:	6967           	bvss da1 <systemInfo+0x307>
+ d3a:	7572           	.short 0x7572
+ d3c:	6564           	bcss da2 <systemInfo+0x308>
+ d3e:	2043           	moveal %d3,%a0
+ d40:	5055           	addqw #8,%a5@
+ d42:	2900           	movel %d0,%a4@-
+ d44:	204d           	moveal %a5,%a0
+ d46:	487a 2028      	pea %pc@(2d70 <systemInfo+0x22d6>)
+ d4a:	4f53           	.short 0x4f53
+ d4c:	2d72 6570 6f72 	movel %a2@(6f727465),%fp@(25641)
+ d52:	7465 6429 
+ d56:	004e           	.short 0x004e
+ d58:	6f74           	bles dce <systemInfo+0x334>
+ d5a:	2072 6570 6f72 	moveal %a2@(6f727465),%a0
+ d60:	7465 
+ d62:	6420           	bccs d84 <systemInfo+0x2ea>
+ d64:	6279           	bhis ddf <systemInfo+0x345>
+ d66:	2074 6869      	moveal %a4@(69,%d6:l),%a0
+ d6a:	7320           	.short 0x7320
+ d6c:	7379           	.short 0x7379
+ d6e:	7374           	.short 0x7374
+ d70:	656d           	bcss ddf <systemInfo+0x345>
+ d72:	0050 6879      	oriw #26745,%a0@
+ d76:	7369           	.short 0x7369
+ d78:	6361           	blss ddb <systemInfo+0x341>
+ d7a:	6c20           	bges d9c <systemInfo+0x302>
+ d7c:	5241           	addqw #1,%d1
+ d7e:	4d3a           	.short 0x4d3a
+ d80:	2020           	movel %a0@-,%d0
+ d82:	0020 4b42      	orib #66,%a0@-
+ d86:	0053 7973      	oriw #31091,%a3@
+ d8a:	7465           	moveq #101,%d2
+ d8c:	6d3a           	blts dc8 <systemInfo+0x32e>
+ d8e:	2020           	movel %a0@-,%d0
+ d90:	004d           	.short 0x004d
+ d92:	6163           	bsrs df7 <systemInfo+0x35d>
+ d94:	6869           	bvcs dff <systemInfo+0x365>
+ d96:	6e65           	bgts dfd <systemInfo+0x363>
+ d98:	2049           	moveal %a1,%a0
+ d9a:	443a           	.short 0x443a
+ d9c:	2020           	movel %a0@-,%d0
+ d9e:	0041 6464      	oriw #25700,%d1
+ da2:	7265           	moveq #101,%d1
+ da4:	7373           	.short 0x7373
+ da6:	696e           	bvss e16 <systemInfo+0x37c>
+ da8:	673a           	beqs de4 <systemInfo+0x34a>
+ daa:	2020           	movel %a0@-,%d0
+	...
