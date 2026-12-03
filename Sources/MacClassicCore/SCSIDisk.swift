@@ -115,6 +115,12 @@ public struct SCSIDisk: Equatable, Sendable {
             return response.status == 0 ? response : failure(5, 0x24)
         }
         switch opcode {
+        case 0xC3: // System Info: read-only host monotonic microseconds, independent of guest speed.
+            guard cdb.dropFirst().allSatisfy({ $0 == 0 }) else { return failure(5, 0x24) }
+            let micros = UInt32(truncatingIfNeeded: DispatchTime.now().uptimeNanoseconds / 1_000)
+            return Response(data: Array("MCLK".utf8) + [UInt8(micros >> 24),
+                UInt8(truncatingIfNeeded: micros >> 16), UInt8(truncatingIfNeeded: micros >> 8),
+                UInt8(truncatingIfNeeded: micros)])
         case 0x00, 0x01, 0x1B, 0x1E: // ready, rezero, start/stop, prevent/allow
             return Response()
         case 0x03: // REQUEST SENSE; clear only after returning the stored sense.
